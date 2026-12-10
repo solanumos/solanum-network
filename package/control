@@ -1,0 +1,11 @@
+Package: solanum-network
+Architecture: all
+Maintainer: Ahmadlolbit <ahmadyassin714@gmail.com>
+Depends: solanum-desktop, network-manager-gnome, blueman, libspa-0.2-bluetooth
+Section: net
+Priority: optional
+Homepage: https://github.com/solanumos/solanum-network
+Description: Network and Bluetooth for Solanum
+ nm-applet and blueman in the bar's tray, started with the session and only
+ once, their windows floating in the middle of the screen, and networks you
+ trust opened to LocalSend, KDE Connect and the like when ufw is there.
