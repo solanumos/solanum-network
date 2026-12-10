@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+device="${1:-}"
+event="${2:-}"
+case "$event" in
+  up | down | reapply) ;;
+  *) exit 0 ;;
+esac
+command -v ufw >/dev/null || exit 0
+[[ $device =~ ^[A-Za-z0-9_.@-]{1,15}$ && $device != lo ]] || exit 0
+
+services=(
+  "localsend localsend 53317/tcp 53317/udp"
+  "kdeconnect kdeconnect 1714:1764/tcp 1714:1764/udp"
+  "networkdisplays gnome-network-displays 7236/tcp 7250/tcp"
+  "uxplay uxplay 7000:7001/tcp 7100/tcp 6000:6001/udp 7011/udp"
+)
+
+trusted() {
+  local zone
+  [[ $event != down ]] || return 1
+  zone="$(nmcli -g connection.zone connection show uuid "${CONNECTION_UUID:-}" 2>/dev/null)" || return 1
+  [[ ${zone,,} == home ]]
+}
+
+holds() {
+  local want="$1" item
+  shift
+  for item; do
+    [[ $item != "$want" ]] || return 0
+  done
+  return 1
+}
+
+wanted=()
+if trusted; then
+  for entry in "${services[@]}"; do
+    read -r app package ports <<<"$entry"
+    [[ $(dpkg-query -W -f '${Status}' "$package" 2>/dev/null) == "install ok installed" ]] || continue
+    for port in $ports; do
+      wanted+=("allow in on $device to any port ${port%/*} proto ${port#*/}|$app")
+    done
+  done
+fi
+
+current=()
+while IFS= read -r line; do
+  current+=("$line")
+done < <(ufw show added 2>/dev/null | sed -n "s/^ufw \(allow in on ${device//./\\.} to any port [0-9:]* proto [a-z]*\) comment 'solanum \([a-z]*\)'\$/\1|\2/p")
+
+for rule in "${current[@]}"; do
+  holds "$rule" "${wanted[@]}" || ufw delete ${rule%|*} comment "solanum ${rule#*|}" >/dev/null
+done
+for rule in "${wanted[@]}"; do
+  holds "$rule" "${current[@]}" || ufw ${rule%|*} comment "solanum ${rule#*|}" >/dev/null
+done
