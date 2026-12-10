@@ -1,7 +1,7 @@
 Package: solanum-network
 Architecture: all
 Maintainer: Ahmadlolbit <ahmadyassin714@gmail.com>
-Depends: solanum-desktop, network-manager-gnome, blueman, libspa-0.2-bluetooth
+Depends: solanum-desktop, network-manager-applet, nm-connection-editor, blueman, libspa-0.2-bluetooth
 Section: net
 Priority: optional
 Homepage: https://github.com/solanumos/solanum-network
