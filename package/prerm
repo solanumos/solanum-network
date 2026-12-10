@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+  remove | deconfigure) ;;
+  *) exit 0 ;;
+esac
+command -v ufw >/dev/null 2>&1 || exit 0
+ufw show added 2>/dev/null | sed -n "s/^ufw \(allow in on [A-Za-z0-9_.@-]* to any port [0-9:]* proto [a-z]*\) comment 'solanum \([a-z]*\)'\$/\1 \2/p" | while read -r line; do
+  ufw delete ${line% *} comment "solanum ${line##* }" >/dev/null || true
+done
