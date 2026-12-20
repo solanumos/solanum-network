@@ -10,6 +10,7 @@ Description: Network and Bluetooth for Solanum
  nm-applet and blueman in the bar's tray, started with the session and only
  once, their windows floating in the middle of the screen, and networks you
  trust opened to LocalSend, KDE Connect and the like when ufw is there.
- solanum-hotspot shares your connection over Wi-Fi, solanum-vpn adds VPNs from
- their files, solanum-trust marks the network you're on, and solanum-phone
- reaches your phone through KDE Connect.
+ solanum-wifi keeps the networks you've saved, solanum-hotspot shares your
+ connection over Wi-Fi, solanum-vpn adds VPNs from their files, solanum-trust
+ marks the network you're on, and solanum-phone reaches your phone through KDE
+ Connect.
