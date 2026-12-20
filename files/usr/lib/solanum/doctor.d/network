@@ -15,6 +15,10 @@ ask() {
   RES_OPTIONS="timeout:2 attempts:1" timeout "$1" "${@:2}" --json 2>/dev/null || true
 }
 
+field() {
+  jq -r --arg name "$2" '.[$name] // "" | tostring | gsub("\\p{Cc}"; " ")' <<<"${1:-null}"
+}
+
 flying() {
   local off
   off="$(cat /sys/class/rfkill/*/soft 2>/dev/null)" || return 1
@@ -45,9 +49,32 @@ connection() {
   done < <(jq -r '.findings[] | [.status, .text, .fix] | map(gsub("\\p{Cc}"; " ")) | @tsv' <<<"$told")
 }
 
+firewall() {
+  [[ $(cat /etc/ufw/ufw.conf 2>/dev/null) == *ENABLED=[Yy]* ]]
+}
+
+addressed() {
+  awk -v device="$1" '$3 == "0x2" && $6 == device { found = 1 } END { exit !found }' <<<"$(cat /proc/net/arp 2>/dev/null)"
+}
+
+hotspot() {
+  local told name
+  told="$(ask 3 solanum-hotspot)"
+  [[ $(field "$told" on) == true ]] || return 0
+  name="$(field "$told" name)"
+  if [[ $(dpkg-query -W -f '${Status}' dnsmasq-base 2>/dev/null) != "install ok installed" ]]; then
+    say hotspot network warn "The hotspot $name is on, but gives its devices no address: dnsmasq is missing" "sudo apt install dnsmasq-base"
+  elif [[ $(field "$told" devices) != 0 ]] && firewall && ! addressed "$(field "$told" adapter)"; then
+    say hotspot network warn "Devices joined the hotspot $name, but none has an address: the firewall may keep them out" "sudo /usr/lib/solanum/trust-refresh opens it to them"
+  else
+    say hotspot network pass "The hotspot $name is on. $(field "$told" words)"
+  fi
+}
+
 case "${1:-}" in
   "")
     if radios; then connection; fi
+    hotspot
     ;;
   fix)
     case "${2:-}" in
