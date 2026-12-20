@@ -15,6 +15,18 @@ ask() {
   RES_OPTIONS="timeout:2 attempts:1" timeout "$1" "${@:2}" --json 2>/dev/null || true
 }
 
+flying() {
+  local off
+  off="$(cat /sys/class/rfkill/*/soft 2>/dev/null)" || return 1
+  [[ -n $off && $off != *0* ]]
+}
+
+radios() {
+  flying || return 0
+  say airplane network skip "Airplane mode is on, so this computer's radios stay off" "Settings' Network page turns it off"
+  [[ $(LC_ALL=C timeout 3 nmcli -t -f STATE general 2>/dev/null) == connected* ]]
+}
+
 connection() {
   local told status text fix at=0 ids=(wifi connection router internet names)
   if [[ $(LC_ALL=C timeout 3 nmcli networking 2>/dev/null) == disabled ]]; then
@@ -34,7 +46,9 @@ connection() {
 }
 
 case "${1:-}" in
-  "") connection ;;
+  "")
+    if radios; then connection; fi
+    ;;
   fix)
     case "${2:-}" in
       networking) nmcli networking on ;;
