@@ -1,7 +1,8 @@
 Package: solanum-network
-Architecture: all
+Architecture: any
 Maintainer: Ahmadlolbit <ahmadyassin714@gmail.com>
-Depends: solanum-desktop, network-manager-applet, nm-connection-editor, blueman, libspa-0.2-bluetooth
+Depends: ${shlibs:Depends}, solanum-desktop, network-manager, network-manager-applet, nm-connection-editor, dnsmasq-base, iw, blueman, libspa-0.2-bluetooth
+Suggests: kdeconnect, network-manager-openvpn-gnome
 Section: net
 Priority: optional
 Homepage: https://github.com/solanumos/solanum-network
@@ -9,3 +10,6 @@ Description: Network and Bluetooth for Solanum
  nm-applet and blueman in the bar's tray, started with the session and only
  once, their windows floating in the middle of the screen, and networks you
  trust opened to LocalSend, KDE Connect and the like when ufw is there.
+ solanum-hotspot shares your connection over Wi-Fi, solanum-vpn adds VPNs from
+ their files, solanum-trust marks the network you're on, and solanum-phone
+ reaches your phone through KDE Connect.
