@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  echo "usage: network [fix networking]" >&2
+  exit 1
+}
+
+say() {
+  local IFS=$'\t'
+  printf '%s\n' "$*"
+}
+
+ask() {
+  RES_OPTIONS="timeout:2 attempts:1" timeout "$1" "${@:2}" --json 2>/dev/null || true
+}
+
+connection() {
+  local told status text fix at=0 ids=(wifi connection router internet names)
+  if [[ $(LC_ALL=C timeout 3 nmcli networking 2>/dev/null) == disabled ]]; then
+    say networking network fail "Networking is off, so there's no Wi-Fi, cable or VPN" "nmcli networking on" "Turn networking on"
+    return
+  fi
+  told="$(ask 8 solanum-wifi check)"
+  if [[ -z $told ]]; then
+    say connection network warn "The connection couldn't be checked" "solanum-wifi check says why, or what's slow"
+    return
+  fi
+  [[ $(jq '.findings | length' <<<"$told") != 1 ]] || ids=(connection)
+  while IFS=$'\t' read -r status text fix; do
+    say "${ids[at]:-more-$at}" network "$status" "$text" "$fix"
+    ((at += 1))
+  done < <(jq -r '.findings[] | [.status, .text, .fix] | map(gsub("\\p{Cc}"; " ")) | @tsv' <<<"$told")
+}
+
+case "${1:-}" in
+  "") connection ;;
+  fix)
+    case "${2:-}" in
+      networking) nmcli networking on ;;
+      *) usage ;;
+    esac
+    ;;
+  *) usage ;;
+esac
