@@ -1,3 +1,4 @@
+pub mod check;
 pub mod code;
 pub mod hotspot;
 pub mod join;
