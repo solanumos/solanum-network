@@ -5,3 +5,4 @@ pub mod phone;
 pub mod tell;
 pub mod trust;
 pub mod vpn;
+pub mod wifi;
