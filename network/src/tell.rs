@@ -1,10 +1,27 @@
-use std::process::ExitCode;
+use std::io::{self, IsTerminal};
+use std::process::{Command, ExitCode, Stdio};
 
-use solanum_common::events::{self, Event, Kind};
+use solanum_common::events::{self, Answer, Event, Kind};
 use solanum_common::words::t;
+
+const ASKER: &str = "systemd-ask-password";
 
 pub struct Teller {
     pub events: bool,
+}
+
+fn typed(text: &str) -> Option<String> {
+    let asked = Command::new(ASKER)
+        .args(["--timeout=0", "--", &format!("{text}:")])
+        .stdin(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .output()
+        .ok()?;
+    let said = String::from_utf8(asked.stdout).ok()?;
+    asked
+        .status
+        .success()
+        .then(|| said.trim_end_matches('\n').to_string())
 }
 
 impl Teller {
@@ -14,6 +31,21 @@ impl Teller {
             Kind::Warn | Kind::Fail => eprintln!("{text}"),
             _ => println!("{text}"),
         }
+    }
+
+    pub fn secret(&self, text: &str) -> Option<String> {
+        if self.events {
+            return match events::ask(&Event::new(Kind::Password, text)) {
+                Answer::Given(secret) => Some(secret),
+                Answer::Stopped => None,
+            };
+        }
+        if io::stdin().is_terminal() {
+            return typed(text);
+        }
+        let mut line = String::new();
+        io::stdin().read_line(&mut line).ok()?;
+        Some(line.trim_end_matches(['\r', '\n']).to_string())
     }
 
     pub fn stopped(&self) -> bool {

@@ -102,7 +102,7 @@ fn get(key: &str) -> Done {
     Ok(())
 }
 
-fn password(new: bool) -> Done {
+fn password(new: bool, teller: &Teller) -> Done {
     let mut hotspot = Hotspot::open()?;
     if !new {
         let found = hotspot.password();
@@ -110,11 +110,8 @@ fn password(new: bool) -> Done {
         println!("{found}");
         return Ok(());
     }
-    let mut line = String::new();
-    io::stdin()
-        .read_line(&mut line)
-        .map_err(|error| error.to_string())?;
-    hotspot.set_password(line.trim_end_matches(['\r', '\n']))
+    let asked = teller.secret(&t("The hotspot's new password", &[]));
+    hotspot.set_password(&asked.ok_or(Trouble::Stopped)?)
 }
 
 fn code(asked: bool) -> Done {
@@ -167,8 +164,8 @@ fn main() -> ExitCode {
         ["set", "band", band] => Hotspot::open()
             .map_err(Trouble::from)
             .and_then(|mut hotspot| hotspot.set_band(band)),
-        ["password"] => password(false),
-        ["password", "-"] => password(true),
+        ["password"] => password(false, &teller),
+        ["password", "-"] => password(true, &teller),
         ["code"] => code(false),
         ["code", "--json"] => code(true),
         ["-h" | "--help"] => {
