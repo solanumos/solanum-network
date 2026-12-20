@@ -16,6 +16,7 @@ services=(
   "networkdisplays gnome-network-displays 7236/tcp 7250/tcp"
   "uxplay uxplay 7000:7001/tcp 7100/tcp 6000:6001/udp 7011/udp"
 )
+chosen=/etc/solanum/trusted.d
 
 field() {
   [[ $event != down ]] || return 1
@@ -67,6 +68,12 @@ if trusted; then
     read -r app package ports <<<"$entry"
     [[ $(dpkg-query -W -f '${Status}' "$package" 2>/dev/null) == "install ok installed" ]] || continue
     want "$app" $ports
+  done
+  for file in "$chosen"/*; do
+    [[ -f $file && ${file##*/} =~ ^[a-z]+$ ]] || continue
+    while read -ra ports || ((${#ports[@]})); do
+      want "${file##*/}" "${ports[@]}"
+    done <"$file"
   done
 fi
 if hotspot; then

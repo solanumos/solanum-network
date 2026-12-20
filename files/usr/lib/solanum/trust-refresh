@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+nmcli -t -f UUID,TYPE,DEVICE connection show --active | while IFS=: read -r uuid kind device; do
+  [[ $kind == 802-* && -n $device ]] || continue
+  CONNECTION_UUID="$uuid" /usr/lib/NetworkManager/dispatcher.d/90-solanum-trust "$device" reapply
+done
