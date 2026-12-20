@@ -1,5 +1,6 @@
 pub mod code;
 pub mod hotspot;
+pub mod join;
 pub mod nm;
 pub mod phone;
 pub mod tell;
