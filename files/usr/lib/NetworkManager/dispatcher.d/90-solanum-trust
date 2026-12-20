@@ -17,11 +17,21 @@ services=(
   "uxplay uxplay 7000:7001/tcp 7100/tcp 6000:6001/udp 7011/udp"
 )
 
+field() {
+  [[ $event != down ]] || return 1
+  nmcli -g "$1" connection show uuid "${CONNECTION_UUID:-}" 2>/dev/null
+}
+
 trusted() {
   local zone
-  [[ $event != down ]] || return 1
-  zone="$(nmcli -g connection.zone connection show uuid "${CONNECTION_UUID:-}" 2>/dev/null)" || return 1
+  zone="$(field connection.zone)" || return 1
   [[ ${zone,,} == home ]]
+}
+
+hotspot() {
+  local kind
+  kind="$(field 802-11-wireless.mode,ipv4.method)" || return 1
+  [[ $kind == $'ap\nshared' ]]
 }
 
 holds() {
@@ -33,15 +43,35 @@ holds() {
   return 1
 }
 
+want() {
+  local app="$1" port rule
+  shift
+  for port; do
+    [[ $port =~ ^[0-9]{1,5}(:[0-9]{1,5})?/(tcp|udp)$ ]] || continue
+    rule="allow in on $device to any port ${port%/*} proto ${port#*/}"
+    holds "$rule" "${wanted[@]%|*}" || wanted+=("$rule|$app")
+  done
+}
+
+forget() {
+  local rule="${1%|*}" app="${1#*|}"
+  case "$rule" in
+    route*) ufw route delete ${rule#route } comment "solanum $app" ;;
+    *) ufw delete $rule comment "solanum $app" ;;
+  esac >/dev/null
+}
+
 wanted=()
 if trusted; then
   for entry in "${services[@]}"; do
     read -r app package ports <<<"$entry"
     [[ $(dpkg-query -W -f '${Status}' "$package" 2>/dev/null) == "install ok installed" ]] || continue
-    for port in $ports; do
-      wanted+=("allow in on $device to any port ${port%/*} proto ${port#*/}|$app")
-    done
+    want "$app" $ports
   done
+fi
+if hotspot; then
+  want hotspot 67/udp 53/udp 53/tcp
+  wanted+=("route allow in on $device|hotspot")
 fi
 
 active="$(nmcli -t -f DEVICE connection show --active 2>/dev/null)" || active=""
@@ -50,13 +80,17 @@ while IFS='|' read -r owner rule app; do
   if [[ $owner == "$device" ]]; then
     current+=("$rule|$app")
   elif ! grep -qxF -- "$owner" <<<"$active"; then
-    ufw delete $rule comment "solanum $app" >/dev/null || true
+    forget "$rule|$app" || true
   fi
-done < <(ufw show added 2>/dev/null | sed -n "s/^ufw \(allow in on \([A-Za-z0-9_.@-]*\) to any port [0-9:]* proto [a-z]*\) comment 'solanum \([a-z]*\)'\$/\2|\1|\3/p")
+done < <(ufw show added 2>/dev/null | sed -n "
+  s/^ufw \(allow in on \([A-Za-z0-9_.@-]*\) to any port [0-9:]* proto [a-z]*\) comment 'solanum \([a-z]*\)'\$/\2|\1|\3/p
+  s/^ufw \(route allow in on \([A-Za-z0-9_.@-]*\)\) comment 'solanum \([a-z]*\)'\$/\2|\1|\3/p")
 
+status=0
 for rule in "${current[@]}"; do
-  holds "$rule" "${wanted[@]}" || ufw delete ${rule%|*} comment "solanum ${rule#*|}" >/dev/null
+  holds "$rule" "${wanted[@]}" || forget "$rule" || status=1
 done
 for rule in "${wanted[@]}"; do
-  holds "$rule" "${current[@]}" || ufw ${rule%|*} comment "solanum ${rule#*|}" >/dev/null
+  holds "$rule" "${current[@]}" || ufw ${rule%|*} comment "solanum ${rule#*|}" >/dev/null || status=1
 done
+exit "$status"
