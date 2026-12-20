@@ -1,0 +1,155 @@
+use std::env;
+use std::process::ExitCode;
+
+use serde_json::json;
+use solanum_common::events::Kind;
+use solanum_common::log;
+use solanum_common::words::{self, t};
+use solanum_network::nm::{Nm, Trouble};
+use solanum_network::tell::Teller;
+use solanum_network::vpn::{self, Vpn};
+
+const USAGE: &str = "usage: solanum-vpn [list] [--json]
+       solanum-vpn add FILE... [--events]
+       solanum-vpn connect|disconnect|remove NAME [--events]
+       solanum-vpn auto NAME|none
+
+Adds a VPN from a WireGuard file (.conf) or an OpenVPN file (.ovpn), and connects
+it. auto chooses the one WireGuard VPN that connects on its own. NAME is the VPN's
+name, or its ID from list --json.";
+
+type Done = Result<(), Trouble>;
+
+fn words_of(one: &Vpn) -> String {
+    let state = match one.state() {
+        "on" => t("connected", &[]),
+        "connecting" => t("connecting", &[]),
+        _ => t("not connected", &[]),
+    };
+    let kind = one.kind();
+    match one.wireguard() && one.automatic() {
+        true => t("%s, %s, connects on its own", &[&kind, &state]),
+        false => format!("{kind}, {state}"),
+    }
+}
+
+fn list(asked: bool) -> Done {
+    let all = vpn::all(&Nm::open()?)?;
+    if asked {
+        let one = |one: &Vpn| {
+            json!({
+                "id": one.id(),
+                "name": one.name(),
+                "kind": one.kind(),
+                "state": one.state(),
+                "auto": one.automatic(),
+                "words": words_of(one),
+            })
+        };
+        let all: Vec<_> = all.iter().map(one).collect();
+        println!("{}", json!({"vpns": all}));
+        return Ok(());
+    }
+    if all.is_empty() {
+        let none = "No VPN is set up. solanum-vpn add FILE takes a WireGuard or an OpenVPN file";
+        println!("{}", t(none, &[]));
+    }
+    for one in &all {
+        println!("{}: {}", one.name(), words_of(one));
+    }
+    Ok(())
+}
+
+fn add(files: &[&str], teller: &Teller) -> Done {
+    let nm = Nm::open()?;
+    let mut failed = false;
+    for file in files {
+        match vpn::add(&nm, file) {
+            Ok(one) => {
+                let words = "%s is added, a %s VPN. It isn't connected yet";
+                teller.say(Kind::Ok, &t(words, &[&one.name(), &one.kind()]));
+            }
+            Err(why) => {
+                failed = true;
+                teller.say(Kind::Fail, &why);
+            }
+        }
+    }
+    match failed {
+        true => Err(t("Not every VPN was added", &[]).into()),
+        false => Ok(()),
+    }
+}
+
+fn change(act: &str, name: &str, teller: &Teller) -> Done {
+    let nm = Nm::open()?;
+    let one = vpn::find(&nm, name)?;
+    let name = one.name();
+    let words = match act {
+        "connect" => {
+            teller.say(Kind::Busy, &t("Connecting to %s", &[&name]));
+            vpn::connect(&nm, &one, || teller.stopped())?;
+            t("Connected to %s", &[&name])
+        }
+        "disconnect" => {
+            vpn::disconnect(&nm, &one)?;
+            t("%s isn't connected any more", &[&name])
+        }
+        _ => {
+            vpn::remove(&nm, &one)?;
+            t("%s is removed", &[&name])
+        }
+    };
+    teller.say(Kind::Ok, &words);
+    Ok(())
+}
+
+fn auto(name: &str) -> Done {
+    let nm = Nm::open()?;
+    if name == "none" {
+        vpn::choose(&nm, None)?;
+        println!("{}", t("No VPN connects on its own now", &[]));
+        return Ok(());
+    }
+    let one = vpn::find(&nm, name)?;
+    if !one.wireguard() {
+        let only = "%s isn't a WireGuard VPN, and only those can connect on their own";
+        return Err(t(only, &[&one.name()]).into());
+    }
+    vpn::choose(&nm, Some(&one))?;
+    let words = "%s connects on its own now, whenever there's a network";
+    println!("{}", t(words, &[&one.name()]));
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    log::start("solanum-vpn");
+    words::start("network");
+    let args: Vec<String> = env::args().skip(1).collect();
+    let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let teller = Teller {
+        events: args.last() == Some(&"--events"),
+    };
+    if teller.events {
+        args.pop();
+    }
+    let done = match args.as_slice() {
+        [] | ["list"] if !teller.events => list(false),
+        ["--json"] | ["list", "--json"] if !teller.events => list(true),
+        ["add", files @ ..] if !files.is_empty() => add(files, &teller),
+        [act @ ("connect" | "disconnect" | "remove"), name] => change(act, name, &teller),
+        ["auto", name] if !teller.events => auto(name),
+        ["-h" | "--help"] => {
+            println!("{}", t(USAGE, &[]));
+            Ok(())
+        }
+        _ => {
+            eprintln!("{}", t(USAGE, &[]));
+            return ExitCode::from(2);
+        }
+    };
+    teller.ending(done.map_err(|trouble| match trouble {
+        Trouble::Stopped => None,
+        Trouble::Failed(why) => Some(why),
+    }))
+}
