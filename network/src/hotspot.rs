@@ -4,11 +4,11 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::time::Duration;
 
-use qrcode::{Color, EcLevel, QrCode};
 use solanum_common::bus::zbus::zvariant::OwnedValue;
 use solanum_common::run::Limit;
 use solanum_common::words::t;
 
+use crate::code::{self, Code};
 use crate::nm::{Active, Device, Nm, Saved, Settings, Trouble, WIFI, owned};
 
 const PROFILE: &str = "Hotspot";
@@ -25,7 +25,6 @@ const ARP: &str = "/proc/net/arp";
 const HOST: &str = "/proc/sys/kernel/hostname";
 const FRESH_ID: &str = "/proc/sys/kernel/random/uuid";
 const BANDS: [(&str, &str); 3] = [("auto", ""), ("2.4", "bg"), ("5", "a")];
-const QUIET: usize = 2;
 
 type Part<'a> = (&'a str, Vec<(&'a str, Option<OwnedValue>)>);
 
@@ -89,17 +88,6 @@ fn neighbours(device: &str) -> usize {
         fields.get(2) == Some(&"0x2") && fields.last() == Some(&device)
     };
     table.lines().filter(here).count()
-}
-
-fn escaped(text: &str) -> String {
-    let mut out = String::new();
-    for letter in text.chars() {
-        if matches!(letter, '\\' | ';' | ',' | ':' | '"') {
-            out.push('\\');
-        }
-        out.push(letter);
-    }
-    out
 }
 
 fn profile(name: &str, password: &str) -> Result<Settings, String> {
@@ -294,37 +282,9 @@ impl Hotspot {
         self.keep(WIRELESS, "band", value)
     }
 
-    pub fn code(&self) -> Result<Vec<Vec<bool>>, String> {
+    pub fn code(&self) -> Result<Code, String> {
         let password = self.password();
         let password = password.ok_or_else(|| t("The hotspot has no password yet", &[]))?;
-        let (name, password) = (escaped(&self.name()), escaped(&password));
-        let text = format!("WIFI:T:WPA;S:{name};P:{password};;");
-        let code = QrCode::with_error_correction_level(text, EcLevel::L)
-            .map_err(|error| error.to_string())?;
-        let dark = |colour: &Color| *colour == Color::Dark;
-        let colours = code.to_colors();
-        let rows = colours.chunks(code.width());
-        Ok(rows.map(|row| row.iter().map(dark).collect()).collect())
+        code::wifi(&self.name(), Some(&password), false)
     }
-}
-
-pub fn halves(code: &[Vec<bool>]) -> Vec<String> {
-    let size = code.len() + 2 * QUIET;
-    let light = |x: usize, y: usize| {
-        let row = y.checked_sub(QUIET).and_then(|y| code.get(y));
-        let dark = row
-            .zip(x.checked_sub(QUIET))
-            .and_then(|(row, x)| row.get(x));
-        !dark.copied().unwrap_or(false)
-    };
-    let cell = |x: usize, y: usize| match (light(x, y), light(x, y + 1)) {
-        (true, true) => '█',
-        (true, false) => '▀',
-        (false, true) => '▄',
-        (false, false) => ' ',
-    };
-    (0..size)
-        .step_by(2)
-        .map(|y| (0..size).map(|x| cell(x, y)).collect())
-        .collect()
 }

@@ -6,7 +6,8 @@ use serde_json::json;
 use solanum_common::events::Kind;
 use solanum_common::log;
 use solanum_common::words::{self, t};
-use solanum_network::hotspot::{Hotspot, halves};
+use solanum_network::code::{digits, halves};
+use solanum_network::hotspot::Hotspot;
 use solanum_network::nm::Trouble;
 use solanum_network::tell::Teller;
 
@@ -121,15 +122,9 @@ fn code(asked: bool) -> Done {
     let code = hotspot.code()?;
     let (name, password) = (hotspot.name(), hotspot.password().unwrap_or_default());
     if asked {
-        let line = |row: &Vec<bool>| -> String {
-            row.iter()
-                .map(|dark| if *dark { '1' } else { '0' })
-                .collect()
-        };
-        let rows: Vec<String> = code.iter().map(line).collect();
         println!(
             "{}",
-            json!({"name": name, "password": password, "code": rows})
+            json!({"name": name, "password": password, "code": digits(&code)})
         );
         return Ok(());
     }

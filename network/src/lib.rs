@@ -1,3 +1,4 @@
+pub mod code;
 pub mod hotspot;
 pub mod nm;
 pub mod phone;
