@@ -224,7 +224,8 @@ impl Hotspot {
         }
         let device = self.adapter()?.clone();
         if let Some(saved) = &self.saved {
-            self.nm.up(saved, Some(&device), LIMIT, stopped)?;
+            let failed = t("%s didn't start", &[&saved.name()]);
+            self.nm.up(saved, Some(&device), LIMIT, &failed, stopped)?;
         }
         Ok(self.read()?)
     }

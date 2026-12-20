@@ -96,16 +96,17 @@ pub fn connect(nm: &Nm, one: &Vpn, stopped: impl Fn() -> bool) -> Result<(), Tro
     if one.state() == "on" {
         return Ok(());
     }
+    let failed = t("%s didn't start", &[&one.name()]);
     if io::stdin().is_terminal() {
         let uuid = one.id();
         let args = ["--ask", "--wait", "90", "connection", "up", "uuid", &uuid];
         let done = Command::new("nmcli").args(args).status();
         return match done.is_ok_and(|status| status.success()) {
             true => Ok(()),
-            false => Err(t("%s didn't start", &[&one.name()]).into()),
+            false => Err(failed.into()),
         };
     }
-    nm.up(&one.saved, None, CONNECTING, stopped)
+    nm.up(&one.saved, None, CONNECTING, &failed, stopped)
 }
 
 pub fn disconnect(nm: &Nm, one: &Vpn) -> Result<(), String> {

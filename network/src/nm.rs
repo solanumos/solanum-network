@@ -3,14 +3,18 @@ use std::io;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use solanum_common::bus::Bus;
+use solanum_common::bus::network::NetworkManager;
 use solanum_common::bus::zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+use solanum_common::bus::{Bus, Props};
 use solanum_common::words::t;
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
 const PATH: &str = "/org/freedesktop/NetworkManager";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
+const WIRED_DEVICE: &str = "org.freedesktop.NetworkManager.Device.Wired";
 const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+const IP4: &str = "org.freedesktop.NetworkManager.IP4Config";
+const IP6: &str = "org.freedesktop.NetworkManager.IP6Config";
 const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
 const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
@@ -20,6 +24,7 @@ const TICK: Duration = Duration::from_millis(250);
 const ACTIVATED: u32 = 2;
 const ENDING: u32 = 3;
 const SHARES: u32 = 0x40;
+const CHECKING: Duration = Duration::from_secs(20);
 pub const WIRED: u32 = 1;
 pub const WIFI: u32 = 2;
 
@@ -57,6 +62,16 @@ pub struct Device {
     pub kind: u32,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reach {
+    pub speed: u32,
+    pub hardware: String,
+    pub addresses: Vec<String>,
+    pub modern: Vec<String>,
+    pub router: String,
+    pub names: Vec<String>,
+}
+
 impl From<String> for Trouble {
     fn from(why: String) -> Trouble {
         Trouble::Failed(why)
@@ -87,7 +102,7 @@ pub fn owned<'v>(value: impl Into<Value<'v>>) -> Option<OwnedValue> {
     OwnedValue::try_from(value.into()).ok()
 }
 
-fn copied(settings: &Settings) -> Settings {
+pub fn copied(settings: &Settings) -> Settings {
     let section = |section: &Section| {
         let each =
             |(key, value): (&String, &OwnedValue)| Some((key.clone(), value.try_clone().ok()?));
@@ -99,14 +114,61 @@ fn copied(settings: &Settings) -> Settings {
         .collect()
 }
 
+pub fn put(settings: &mut Settings, section: &str, key: &str, value: Option<OwnedValue>) {
+    let values = settings.entry(section.to_string()).or_default();
+    match value {
+        Some(value) => values.insert(key.to_string(), value),
+        None => values.remove(key),
+    };
+}
+
+fn listed(props: &Props, key: &str, part: &str) -> Vec<Section> {
+    let value = props.get(key).and_then(|value| value.try_clone().ok());
+    let list: Vec<Section> = value
+        .and_then(|value| Vec::<Section>::try_from(value).ok())
+        .unwrap_or_default();
+    list.into_iter()
+        .filter(|one| one.contains_key(part))
+        .collect()
+}
+
+fn word(section: &Section, key: &str) -> String {
+    let value = section.get(key).and_then(|value| value.try_clone().ok());
+    value
+        .and_then(|value| String::try_from(value).ok())
+        .unwrap_or_default()
+}
+
+fn prefixed(section: &Section) -> String {
+    let value = section
+        .get("prefix")
+        .and_then(|value| value.try_clone().ok());
+    let prefix = value.and_then(|value| u32::try_from(value).ok());
+    let address = word(section, "address");
+    prefix.map_or(address.clone(), |prefix| format!("{address}/{prefix}"))
+}
+
 impl Saved {
-    fn value<T: TryFrom<OwnedValue>>(&self, section: &str, key: &str) -> Option<T> {
+    pub fn value<T: TryFrom<OwnedValue>>(&self, section: &str, key: &str) -> Option<T> {
         let value = self.settings.get(section)?.get(key)?.try_clone().ok()?;
         T::try_from(value).ok()
     }
 
     pub fn text(&self, section: &str, key: &str) -> String {
         self.value(section, key).unwrap_or_default()
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn words(&self, section: &str, key: &str) -> Vec<String> {
+        self.value(section, key).unwrap_or_default()
+    }
+
+    pub fn address(&self) -> String {
+        let all: Vec<Section> = self.value("ipv4", "address-data").unwrap_or_default();
+        all.first().map(prefixed).unwrap_or_default()
     }
 
     pub fn name(&self) -> String {
@@ -168,6 +230,15 @@ impl Nm {
         Ok(())
     }
 
+    pub fn edit(&self, saved: &Saved, edit: impl FnOnce(&mut Settings)) -> Result<(), String> {
+        let mut settings = copied(&saved.settings);
+        edit(&mut settings);
+        self.bus
+            .asking()
+            .call(SERVICE, &saved.path, SAVED, "Update", &(settings,))
+            .map_err(|error| why(&error))
+    }
+
     pub fn change(
         &self,
         saved: &Saved,
@@ -175,16 +246,7 @@ impl Nm {
         key: &str,
         value: Option<OwnedValue>,
     ) -> Result<(), String> {
-        let mut settings = copied(&saved.settings);
-        let values = settings.entry(section.to_string()).or_default();
-        match value {
-            Some(value) => values.insert(key.to_string(), value),
-            None => values.remove(key),
-        };
-        self.bus
-            .asking()
-            .call(SERVICE, &saved.path, SAVED, "Update", &(settings,))
-            .map_err(|error| why(&error))
+        self.edit(saved, |settings| put(settings, section, key, value))
     }
 
     pub fn secret(&self, saved: &Saved, section: &str, key: &str) -> Option<String> {
@@ -264,17 +326,78 @@ impl Nm {
     }
 
     pub fn wifi_on(&self) -> bool {
-        let on = self.bus.property(SERVICE, PATH, SERVICE, "WirelessEnabled");
+        self.flag("WirelessEnabled")
+    }
+
+    pub fn flag(&self, name: &str) -> bool {
+        let on = self.bus.property(SERVICE, PATH, SERVICE, name);
         on.unwrap_or(false)
     }
 
-    pub fn up(
-        &self,
-        saved: &Saved,
-        device: Option<&Device>,
-        limit: Duration,
-        stopped: impl Fn() -> bool,
-    ) -> Result<(), Trouble> {
+    pub fn connectivity(&self) -> u32 {
+        let found = self.bus.within(CHECKING);
+        found
+            .call(SERVICE, PATH, SERVICE, "CheckConnectivity", &())
+            .unwrap_or(0)
+    }
+
+    pub fn manager(&self) -> NetworkManager {
+        NetworkManager::new(&self.bus)
+    }
+
+    fn config(&self, device: &Device, key: &str, interface: &str) -> Props {
+        let place: Result<OwnedObjectPath, _> =
+            self.bus.property(SERVICE, &device.path, DEVICE, key);
+        let place = place.map(|place| place.to_string()).unwrap_or_default();
+        match place.as_str() {
+            "" | NOWHERE => Props::new(),
+            _ => self
+                .bus
+                .properties(SERVICE, &place, interface)
+                .unwrap_or_default(),
+        }
+    }
+
+    pub fn reach(&self, device: &Device) -> Reach {
+        let speed = match device.kind {
+            WIFI => self
+                .bus
+                .property(SERVICE, &device.path, WIRELESS, "Bitrate"),
+            _ => self
+                .bus
+                .property(SERVICE, &device.path, WIRED_DEVICE, "Speed"),
+        };
+        let speed: u32 = speed.unwrap_or(0);
+        let hardware = self
+            .bus
+            .property(SERVICE, &device.path, DEVICE, "HwAddress");
+        let old = self.config(device, "Ip4Config", IP4);
+        let modern = self.config(device, "Ip6Config", IP6);
+        let words = |list: Vec<Section>| list.iter().map(|one| word(one, "address")).collect();
+        Reach {
+            speed: match device.kind {
+                WIFI => speed / 1000,
+                _ => speed,
+            },
+            hardware: hardware.unwrap_or_default(),
+            addresses: listed(&old, "AddressData", "address")
+                .iter()
+                .map(prefixed)
+                .collect(),
+            modern: listed(&modern, "AddressData", "address")
+                .iter()
+                .map(prefixed)
+                .collect(),
+            router: word(&old, "Gateway"),
+            names: words(listed(&old, "NameserverData", "address")),
+        }
+    }
+
+    pub fn device(&self, name: &str) -> Result<Option<Device>, String> {
+        Ok(self.devices()?.into_iter().find(|one| one.name == name))
+    }
+
+    pub fn start(&self, saved: &Saved, device: Option<&Device>) -> Result<String, String> {
         let device = device.map_or(NOWHERE, |device| device.path.as_str());
         let places = (object(&saved.path)?, object(device)?, object(NOWHERE)?);
         let active: OwnedObjectPath = self
@@ -282,18 +405,30 @@ impl Nm {
             .asking()
             .call(SERVICE, PATH, SERVICE, "ActivateConnection", &places)
             .map_err(|error| why(&error))?;
+        Ok(active.to_string())
+    }
+
+    pub fn up(
+        &self,
+        saved: &Saved,
+        device: Option<&Device>,
+        limit: Duration,
+        failed: &str,
+        stopped: impl Fn() -> bool,
+    ) -> Result<(), Trouble> {
+        let active = self.start(saved, device)?;
         let until = Instant::now() + limit;
         loop {
             match self.state(&active) {
                 Ok(ACTIVATED) => return Ok(()),
                 Ok(0..ENDING) => {}
-                _ => return Err(t("%s didn't start", &[&saved.name()]).into()),
+                _ => return Err(Trouble::Failed(failed.to_string())),
             }
             let late = Instant::now() >= until;
             if late || stopped() {
                 let _ = self.end(&active);
                 return Err(match late {
-                    true => t("%s didn't start in time", &[&saved.name()]).into(),
+                    true => Trouble::Failed(failed.to_string()),
                     false => Trouble::Stopped,
                 });
             }
@@ -319,7 +454,7 @@ impl Nm {
     }
 
     pub fn reapply(&self, name: &str) -> Result<(), String> {
-        let device = self.devices()?.into_iter().find(|one| one.name == name);
+        let device = self.device(name)?;
         let device = device.ok_or_else(|| t("%s isn't there any more", &[&name]))?;
         let same = Settings::new();
         self.bus
