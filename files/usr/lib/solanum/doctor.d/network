@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: network [fix networking]" >&2
+  echo "usage: network [fix networking|phone]" >&2
   exit 1
 }
 
@@ -71,14 +71,38 @@ hotspot() {
   fi
 }
 
+phone() {
+  local told trust network
+  [[ -n ${WAYLAND_DISPLAY:-} ]] || return 0
+  told="$(ask 3 solanum-phone)"
+  [[ $(field "$told" installed) == true ]] || return 0
+  if [[ $(field "$told" running) != true ]]; then
+    say phone network warn "KDE Connect is installed but isn't running, so your phone can't find this computer" "solanum-phone wake" "Start KDE Connect"
+    return
+  fi
+  trust="$(ask 3 solanum-trust)"
+  network="$(field "$trust" network)"
+  if [[ -z $network ]]; then
+    say phone network skip "KDE Connect is running, but this computer isn't on a network"
+  elif [[ $(field "$trust" trusted) == true ]] || ! firewall; then
+    say phone network pass "KDE Connect is running, and phones on $network can reach it"
+  elif [[ $(field "$trust" trustable) == true ]]; then
+    say phone network skip "KDE Connect is running, but phones can't reach it until you trust $network" "solanum-trust on, as does the switch in Settings' Network page"
+  else
+    say phone network skip "KDE Connect is running, but phones can't reach it here: $(field "$trust" why)"
+  fi
+}
+
 case "${1:-}" in
   "")
     if radios; then connection; fi
     hotspot
+    phone
     ;;
   fix)
     case "${2:-}" in
       networking) nmcli networking on ;;
+      phone) solanum-phone wake ;;
       *) usage ;;
     esac
     ;;
