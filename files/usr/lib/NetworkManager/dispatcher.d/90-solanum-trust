@@ -44,11 +44,17 @@ holds() {
   return 1
 }
 
+port() {
+  [[ $1 =~ ^([1-9][0-9]{0,4})(:([1-9][0-9]{0,4}))?/(tcp|udp)$ ]] || return 1
+  local low="${BASH_REMATCH[1]}" high="${BASH_REMATCH[3]}"
+  ((low <= 65535)) && { [[ -z $high ]] || ((low < high && high <= 65535)); }
+}
+
 want() {
   local app="$1" port rule
   shift
   for port; do
-    [[ $port =~ ^[0-9]{1,5}(:[0-9]{1,5})?/(tcp|udp)$ ]] || continue
+    port "$port" || continue
     rule="allow in on $device to any port ${port%/*} proto ${port#*/}"
     holds "$rule" "${wanted[@]%|*}" || wanted+=("$rule|$app")
   done
