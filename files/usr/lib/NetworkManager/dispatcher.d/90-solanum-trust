@@ -9,6 +9,12 @@ case "$event" in
 esac
 command -v ufw >/dev/null || exit 0
 [[ $device =~ ^[A-Za-z0-9_.@-]{1,15}$ && $device != lo ]] || exit 0
+lock=/run/solanum-trust.lock
+if ((EUID == 0)); then
+  [[ -e $lock ]] || (umask 077 && : >>"$lock")
+  [[ $(readlink /proc/self/fd/9 2>/dev/null) == "$lock" ]] || exec 9>>"$lock"
+  flock -w 10 9 || exit 1
+fi
 
 services=(
   "localsend localsend 53317/tcp 53317/udp"
