@@ -67,10 +67,11 @@ want() {
 }
 
 forget() {
-  local rule="${1%|*}" app="${1#*|}"
+  local rule="${1%|*}" app="${1#*|}" words
+  read -ra words <<<"$rule"
   case "$rule" in
-    route*) ufw route delete ${rule#route } comment "solanum $app" ;;
-    *) ufw delete $rule comment "solanum $app" ;;
+    route*) ufw route delete "${words[@]:1}" comment "solanum $app" ;;
+    *) ufw delete "${words[@]}" comment "solanum $app" ;;
   esac >/dev/null
 }
 
@@ -78,8 +79,9 @@ wanted=()
 if trusted; then
   for entry in "${services[@]}"; do
     read -r app package ports <<<"$entry"
+    read -ra ports <<<"$ports"
     [[ $(dpkg-query -W -f '${Status}' "$package" 2>/dev/null) == "install ok installed" ]] || continue
-    want "$app" $ports
+    want "$app" "${ports[@]}"
   done
   for file in "$chosen"/*; do
     [[ -f $file && ${file##*/} =~ ^[a-z]+$ ]] || continue
@@ -112,6 +114,8 @@ for rule in "${current[@]}"; do
   holds "$rule" "${wanted[@]}" || forget "$rule" || status=1
 done
 for rule in "${wanted[@]}"; do
-  holds "$rule" "${current[@]}" || ufw ${rule%|*} comment "solanum ${rule#*|}" >/dev/null || status=1
+  holds "$rule" "${current[@]}" && continue
+  read -ra words <<<"${rule%|*}"
+  ufw "${words[@]}" comment "solanum ${rule#*|}" >/dev/null || status=1
 done
 exit "$status"
