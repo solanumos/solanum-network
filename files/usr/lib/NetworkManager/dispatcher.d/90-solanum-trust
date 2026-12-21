@@ -71,7 +71,8 @@ if trusted; then
   done
   for file in "$chosen"/*; do
     [[ -f $file && ${file##*/} =~ ^[a-z]+$ ]] || continue
-    while read -ra ports || ((${#ports[@]})); do
+    while IFS= read -r line || [[ -n $line ]]; do
+      read -ra ports <<<"${line%%#*}"
       want "${file##*/}" "${ports[@]}"
     done <"$file"
   done
