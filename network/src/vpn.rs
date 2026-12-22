@@ -225,7 +225,7 @@ pub fn add(nm: &Nm, file: &str) -> Result<Vpn, String> {
         return Err(t("%s isn't a file here", &[&file]));
     }
     if !wireguard && !Path::new(OPENVPN).exists() {
-        let missing = "OpenVPN files need the OpenVPN extra: the app installer has it";
+        let missing = "OpenVPN files need the OpenVPN extra: Software has it";
         return Err(t(missing, &[]));
     }
     let known = all(nm)?;

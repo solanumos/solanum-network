@@ -115,8 +115,7 @@ pub fn installed() -> bool {
 impl Phones {
     pub fn open() -> Result<Phones, String> {
         if !installed() {
-            let missing =
-                "Phones need KDE Connect, which isn't installed: the app installer has it";
+            let missing = "Phones need KDE Connect, which isn't installed: Software has it";
             return Err(t(missing, &[]));
         }
         let bus = Bus::session().map_err(|error| error.to_string())?;
