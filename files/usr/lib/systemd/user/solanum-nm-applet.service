@@ -1,10 +1,10 @@
 [Unit]
-Description=The network's tray icon and prompts, from nm-applet
+Description=The network's password questions, from nm-applet
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-ExecStart=/usr/bin/nm-applet --indicator
+ExecStart=/usr/bin/nm-applet
 Restart=on-failure
 
 [Install]
