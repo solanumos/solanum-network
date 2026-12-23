@@ -58,15 +58,16 @@ fn show(asked: bool) -> Done {
     if all.is_empty() {
         println!("{}", t("No phone is paired or in reach", &[]));
     }
-    for one in all {
+    let rows = all.into_iter().map(|one| {
         let state = match (one.paired, one.reachable) {
             (true, true) => t("paired, in reach", &[]),
             (true, false) => t("paired, out of reach", &[]),
             (false, _) => t("not paired", &[]),
         };
         let battery = one.battery.map(|battery| t(", battery %d%%", &[&battery]));
-        println!("{}: {state}{}", one.name, battery.unwrap_or_default());
-    }
+        (one.name, state + &battery.unwrap_or_default())
+    });
+    print::pairs(0, &rows.collect::<Vec<_>>());
     Ok(())
 }
 

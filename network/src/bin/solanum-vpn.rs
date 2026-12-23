@@ -65,9 +65,8 @@ fn list(asked: bool) -> Done {
         let none = "No VPN is set up. solanum-vpn add FILE takes a WireGuard or an OpenVPN file";
         println!("{}", t(none, &[]));
     }
-    for one in &all {
-        println!("{}: {}", one.name(), words_of(one));
-    }
+    let rows: Vec<_> = all.iter().map(|one| (one.name(), words_of(one))).collect();
+    print::pairs(0, &rows);
     Ok(())
 }
 

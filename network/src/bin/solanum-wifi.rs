@@ -81,14 +81,13 @@ fn known(asked: bool) -> Done {
     if all.is_empty() {
         println!("{}", t("No network is saved", &[]));
     }
-    for one in &all {
-        let state = match (one.on(), one.saved.automatic()) {
-            (true, _) => t("connected", &[]),
-            (false, true) => t("joined when it's in range", &[]),
-            (false, false) => t("joined only when you ask", &[]),
-        };
-        println!("{}: {state}", one.name());
-    }
+    let state = |one: &Network| match (one.on(), one.saved.automatic()) {
+        (true, _) => t("connected", &[]),
+        (false, true) => t("joined when it's in range", &[]),
+        (false, false) => t("joined only when you ask", &[]),
+    };
+    let rows: Vec<_> = all.iter().map(|one| (one.name(), state(one))).collect();
+    print::pairs(0, &rows);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -110,10 +109,9 @@ fn details(word: &str, asked: bool) -> Done {
     let one = wifi::find(&nm, word)?;
     let facts = one.facts(&nm)?;
     if !asked {
-        println!("{}", one.name());
-        for fact in facts {
-            println!("  {}: {}", fact.label, fact.value);
-        }
+        print::strong(&one.name());
+        let facts = facts.into_iter().map(|fact| (fact.label, fact.value));
+        print::pairs(2, &facts.collect::<Vec<_>>());
         return Ok(ExitCode::SUCCESS);
     }
     let fact = |fact: &wifi::Fact| json!({"label": fact.label, "value": fact.value});
@@ -280,6 +278,13 @@ fn look(asked: bool) -> Done {
         println!("{}", json!({"findings": all}));
     } else {
         for one in &found {
+            if print::lit() {
+                print::listed(one.status, &one.text);
+                if !one.fix.is_empty() {
+                    print::line(print::under(), &one.fix);
+                }
+                continue;
+            }
             println!("{:<4}  {}", word(one.status).to_uppercase(), one.text);
             if !one.fix.is_empty() {
                 println!("      {}", one.fix);
