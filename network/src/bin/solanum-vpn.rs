@@ -3,20 +3,31 @@ use std::process::ExitCode;
 
 use serde_json::json;
 use solanum_common::events::Kind;
-use solanum_common::log;
 use solanum_common::words::{self, t};
+use solanum_common::{log, print};
 use solanum_network::nm::{Nm, Trouble};
 use solanum_network::tell::Teller;
 use solanum_network::vpn::{self, Vpn};
 
-const USAGE: &str = "usage: solanum-vpn [list] [--json]
-       solanum-vpn add FILE... [--events]
-       solanum-vpn connect|disconnect|remove NAME [--events]
-       solanum-vpn auto NAME|none
+const PROGRAM: &str = "solanum-vpn";
+const HELP: &str = "\
+solanum-vpn: add a VPN from its file, and connect it
 
-Adds a VPN from a WireGuard file (.conf) or an OpenVPN file (.ovpn), and connects
-it. auto chooses the one WireGuard VPN that connects on its own. NAME is the VPN's
-name, or its ID from list --json.";
+Usage: solanum-vpn [COMMAND]
+
+  list                    your VPNs, which is what no command does too
+  add FILE...             add one from a WireGuard file (.conf) or an OpenVPN
+                          file (.ovpn)
+  connect NAME            connect it
+  disconnect NAME         and disconnect it
+  remove NAME             forget it
+  auto NAME | none        the one WireGuard VPN that connects by itself
+
+For other programs
+  --json                  list as JSON
+  --events                add, connect, disconnect and remove as they go
+
+NAME is the VPN's name, or its ID from list --json.";
 
 type Done = Result<(), Trouble>;
 
@@ -140,11 +151,11 @@ fn main() -> ExitCode {
         [act @ ("connect" | "disconnect" | "remove"), name] => change(act, name, &teller),
         ["auto", name] if !teller.events => auto(name),
         ["-h" | "--help"] => {
-            println!("{}", t(USAGE, &[]));
+            print::help(&t(HELP, &[]));
             Ok(())
         }
         _ => {
-            eprintln!("{}", t(USAGE, &[]));
+            print::misused(PROGRAM, &t(HELP, &[]), &args);
             return ExitCode::from(2);
         }
     };

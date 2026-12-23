@@ -4,9 +4,9 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 use solanum_common::events::Kind;
-use solanum_common::log;
 use solanum_common::status::Status;
 use solanum_common::words::{self, t};
+use solanum_common::{log, print};
 use solanum_network::check;
 use solanum_network::code::{digits, halves};
 use solanum_network::join::{self, Joining, Login, Method};
@@ -14,33 +14,47 @@ use solanum_network::nm::{Nm, Trouble};
 use solanum_network::tell::Teller;
 use solanum_network::wifi::{self, Network};
 
-const USAGE: &str = "usage: solanum-wifi [known] [--json]
-       solanum-wifi details [ID|cable] [--json]
-       solanum-wifi get ID KEY
-       solanum-wifi set ID auto yes|no
-       solanum-wifi set ID priority NUMBER
-       solanum-wifi set ID private off|fixed|changing
-       solanum-wifi set ID metered auto|on|off
-       solanum-wifi set ID address auto|ADDRESS/MASK [ROUTER]
-       solanum-wifi set ID dns auto|ADDRESSES
-       solanum-wifi set ID search none|DOMAINS
-       solanum-wifi hidden NAME [--events]
-       solanum-wifi sign-in NAME|cable USER peap|ttls [hidden] [unchecked] [--events]
-       solanum-wifi sign-out [--events]
-       solanum-wifi forget ID
-       solanum-wifi code [ID] [--json]
-       solanum-wifi check [--json]
-       solanum-wifi reset
+const PROGRAM: &str = "solanum-wifi";
+const HELP: &str = "\
+solanum-wifi: the networks you've saved, and the cable
 
-The networks you've saved, and the cable. hidden joins a network that doesn't show
-its name, and sign-in one that takes a username; both read the password from the
-terminal or the input, so it's never on a command line. unchecked doesn't check the
-network's certificate, so another network with that name could read your password.
-With several saved networks in range, the one with the highest priority is joined.
-A private address hides the Wi-Fi card's own from the network. On a metered network
-the automatic updates wait. code draws a code a phone's camera joins with. reset
-forgets every Wi-Fi network and puts the cable's settings back; VPNs stay. ID is
-the network's, from known --json; without one it's the network you're on.";
+Usage: solanum-wifi [COMMAND]
+
+Look
+  known                   the saved networks, which is what no command does too
+  details [ID | cable]    what's known of one
+  check                   whether the connection works, and what to do if not
+  code [ID]               draw a code a phone's camera joins with
+
+Join and leave
+  hidden NAME             join a network that doesn't show its name
+  sign-in NAME USER peap | ttls [hidden] [unchecked]
+                          join one that takes a username; cable is a NAME too
+  sign-out                the cable doesn't sign in any more
+  forget ID               forget a saved network
+  reset                   forget every Wi-Fi network, and put the cable's
+                          settings back; VPNs stay
+
+Change a saved one
+  get ID KEY              what's set
+  set ID auto yes | no    join it when it's in range
+  set ID priority NUMBER  of several in range, the highest is joined
+  set ID private off | fixed | changing
+                          hide the Wi-Fi card's own address from it
+  set ID metered auto | on | off
+                          the automatic updates wait on a metered network
+  set ID address auto | ADDRESS/MASK [ROUTER]
+  set ID dns auto | ADDRESSES
+  set ID search none | DOMAINS
+
+For other programs
+  --json                  known, details, code and check as JSON
+  --events                hidden, sign-in and sign-out as they go
+
+ID is the network's, from known --json. Without one it's the network you're
+on. Passwords are read from the terminal or the input, so they're never on a
+command line. unchecked doesn't check the network's certificate, so another
+network with that name could read your password.";
 
 type Done = Result<ExitCode, Trouble>;
 
@@ -328,7 +342,7 @@ fn plain(args: &[&str]) -> Option<Done> {
         ["check", "--json"] => look(true),
         ["reset"] => reset(),
         ["-h" | "--help"] => {
-            println!("{}", t(USAGE, &[]));
+            print::help(&t(HELP, &[]));
             Ok(ExitCode::SUCCESS)
         }
         _ => return None,
@@ -351,7 +365,7 @@ fn main() -> ExitCode {
         false => eventful(&args, &teller).or_else(|| plain(&args)),
     };
     let Some(done) = done else {
-        eprintln!("{}", t(USAGE, &[]));
+        print::misused(PROGRAM, &t(HELP, &[]), &args);
         return ExitCode::from(2);
     };
     match done {

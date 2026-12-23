@@ -2,23 +2,37 @@ use std::env;
 use std::process::ExitCode;
 
 use serde_json::json;
-use solanum_common::log;
 use solanum_common::words::{self, t};
+use solanum_common::{log, print};
 use solanum_network::phone::{self, Act, Phones};
 use solanum_network::tell::Teller;
 
-const USAGE: &str = "usage: solanum-phone [--json]
-       solanum-phone ring|clipboard|pair|accept|cancel|unpair PHONE
-       solanum-phone send PHONE FILE...
-       solanum-phone get clipboard
-       solanum-phone set clipboard yes|no
-       solanum-phone wake
+const PROGRAM: &str = "solanum-phone";
+const HELP: &str = "\
+solanum-phone: your phones, through KDE Connect
 
-Your phones, through KDE Connect: the paired ones and the ones in reach. ring makes
-one ring, clipboard sends it what you copied last, pair asks it to pair, accept says
-yes when the phone asked, cancel says no or takes a request back, and unpair forgets
-it. set clipboard shares what you copy with every paired phone. wake starts KDE
-Connect. PHONE is the ID from --json. A phone reaches this computer only on a network
+Usage: solanum-phone [COMMAND]
+
+  (no command)            the paired ones, and the ones in reach
+  wake                    start KDE Connect
+
+With a phone
+  ring PHONE              make it ring
+  clipboard PHONE         send it what you copied last
+  send PHONE FILE...      send it files
+  pair PHONE              ask it to pair
+  accept PHONE            say yes when the phone asked
+  cancel PHONE            say no, or take a request back
+  unpair PHONE            forget it
+
+What you copy
+  get clipboard           whether every paired phone gets it
+  set clipboard yes | no  share it with them, or not
+
+For other programs
+  --json                  the phones as JSON
+
+PHONE is its ID, from --json. A phone reaches this computer only on a network
 you trust: see solanum-trust.";
 
 type Done = Result<(), String>;
@@ -73,8 +87,8 @@ fn act(word: &str, id: &str) -> Option<Done> {
     Some(Phones::open().and_then(|phones| phones.act(id, act)))
 }
 
-fn usage() -> ExitCode {
-    eprintln!("{}", t(USAGE, &[]));
+fn misused(words: &[&str]) -> ExitCode {
+    print::misused(PROGRAM, &t(HELP, &[]), words);
     ExitCode::from(2)
 }
 
@@ -93,14 +107,14 @@ fn main() -> ExitCode {
         }
         ["send", id, files @ ..] if !files.is_empty() => send(id, files),
         ["-h" | "--help"] => {
-            println!("{}", t(USAGE, &[]));
+            print::help(&t(HELP, &[]));
             Ok(())
         }
         [word, id] => match act(word, id) {
             Some(done) => done,
-            None => return usage(),
+            None => return misused(&args),
         },
-        _ => return usage(),
+        _ => return misused(&args),
     };
     let teller = Teller { events: false };
     teller.ending(done.map_err(Some))

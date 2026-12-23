@@ -3,20 +3,29 @@ use std::process::ExitCode;
 
 use serde_json::json;
 use solanum_common::events::Kind;
-use solanum_common::log;
 use solanum_common::words::{self, t};
+use solanum_common::{log, print};
 use solanum_network::tell::Teller;
 use solanum_network::trust::Network;
 
-const USAGE: &str = "usage: solanum-trust [--json]
-       solanum-trust on|off [--events]
-       solanum-trust get
-       solanum-trust set yes|no
+const PROGRAM: &str = "solanum-trust";
+const HELP: &str = "\
+solanum-trust: whether you trust the network you're on
 
-Says whether the network you're on is one you trust, or marks it. On a trusted
-network, LocalSend, KDE Connect and what you share can be reached through the
-firewall; on any other they can't. An open Wi-Fi network can't be trusted, nor a
-laptop's cable.";
+Usage: solanum-trust [COMMAND]
+
+  (no command)            whether it's trusted
+  on, off                 trust it, or don't any more
+  get                     yes or no, for a script
+  set yes | no            as on and off do
+
+For other programs
+  --json                  its state as JSON
+  --events                on and off as they go
+
+On a trusted network, LocalSend, KDE Connect and what you share can be reached
+through the firewall; on any other they can't. An open Wi-Fi network can't be
+trusted, nor a laptop's cable.";
 
 fn show(asked: bool) -> Result<(), String> {
     let network = Network::here();
@@ -71,11 +80,11 @@ fn main() -> ExitCode {
         ["on"] | ["on", "--events"] | ["set", "yes"] => mark(true, &teller),
         ["off"] | ["off", "--events"] | ["set", "no"] => mark(false, &teller),
         ["-h" | "--help"] => {
-            println!("{}", t(USAGE, &[]));
+            print::help(&t(HELP, &[]));
             Ok(())
         }
         _ => {
-            eprintln!("{}", t(USAGE, &[]));
+            print::misused(PROGRAM, &t(HELP, &[]), &args);
             return ExitCode::from(2);
         }
     };

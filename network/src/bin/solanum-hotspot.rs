@@ -4,28 +4,38 @@ use std::process::ExitCode;
 
 use serde_json::json;
 use solanum_common::events::Kind;
-use solanum_common::log;
 use solanum_common::words::{self, t};
+use solanum_common::{log, print};
 use solanum_network::code::{digits, halves};
 use solanum_network::hotspot::Hotspot;
 use solanum_network::nm::Trouble;
 use solanum_network::tell::Teller;
 
-const USAGE: &str = "usage: solanum-hotspot [--json]
-       solanum-hotspot on|off|toggle [--events]
-       solanum-hotspot get on|name|band
-       solanum-hotspot set on yes|no
-       solanum-hotspot set name NAME
-       solanum-hotspot set band auto|2.4|5
-       solanum-hotspot password [-]
-       solanum-hotspot code [--json]
+const PROGRAM: &str = "solanum-hotspot";
+const HELP: &str = "\
+solanum-hotspot: share this computer's connection over Wi-Fi
 
-Shares this computer's wired or mobile connection over Wi-Fi. While it's on, the
-Wi-Fi adapter is the hotspot, so this computer leaves its own Wi-Fi network. The
-first time, it's named after this computer and gets a password made up for it.
-password prints the password; with - it reads a new one from its input, so it's
-never on a command line. code draws a code a phone's camera joins with. 2.4 GHz
-reaches further, 5 GHz is faster, and auto lets the adapter choose.";
+Usage: solanum-hotspot [COMMAND]
+
+  (no command)            whether it's on, and how many have joined
+  on, off, toggle         start it, or stop it
+  code                    draw a code a phone's camera joins with
+  password                show its password
+  password -              read a new one from the input
+
+Change it
+  get on | name | band    what's set
+  set name NAME           the name others see
+  set band auto | 2.4 | 5 2.4 GHz reaches further, 5 GHz is faster
+  set on yes | no         as on and off do
+
+For other programs
+  --json                  its state, or its code, as JSON
+  --events                on, off and toggle as they go
+
+It shares a cable or a mobile connection. While it's on, the Wi-Fi adapter is
+the hotspot, so this computer leaves its own Wi-Fi network. The first time,
+it's named after this computer and gets a password made up for it.";
 
 type Done = Result<(), Trouble>;
 
@@ -136,11 +146,6 @@ fn code(asked: bool) -> Done {
     Ok(())
 }
 
-fn usage() -> ExitCode {
-    eprintln!("{}", t(USAGE, &[]));
-    ExitCode::from(2)
-}
-
 fn main() -> ExitCode {
     log::start("solanum-hotspot");
     words::start("network");
@@ -169,10 +174,13 @@ fn main() -> ExitCode {
         ["code"] => code(false),
         ["code", "--json"] => code(true),
         ["-h" | "--help"] => {
-            println!("{}", t(USAGE, &[]));
+            print::help(&t(HELP, &[]));
             Ok(())
         }
-        _ => return usage(),
+        _ => {
+            print::misused(PROGRAM, &t(HELP, &[]), &args);
+            return ExitCode::from(2);
+        }
     };
     teller.ending(done.map_err(|trouble| match trouble {
         Trouble::Stopped => None,
