@@ -47,8 +47,8 @@ fn show(asked: bool) -> Result<(), String> {
     let network = network?;
     let name = network.name();
     match network.trusted() {
-        true => println!("{}", t("%s is trusted", &[&name])),
-        false => println!("{}", t("%s isn't trusted", &[&name])),
+        true => print::line(0, &t("%s is trusted", &[&name])),
+        false => print::line(0, &t("%s isn't trusted", &[&name])),
     }
     Ok(())
 }
