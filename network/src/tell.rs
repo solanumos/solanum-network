@@ -1,13 +1,16 @@
+use std::cell::RefCell;
 use std::io::{self, IsTerminal};
 use std::process::{Command, ExitCode, Stdio};
 
 use solanum_common::events::{self, Answer, Event, Kind};
+use solanum_common::print::Told;
 use solanum_common::words::t;
 
 const ASKER: &str = "systemd-ask-password";
 
 pub struct Teller {
     pub events: bool,
+    told: RefCell<Told>,
 }
 
 fn typed(text: &str) -> Option<String> {
@@ -25,9 +28,18 @@ fn typed(text: &str) -> Option<String> {
 }
 
 impl Teller {
+    pub fn new(events: bool) -> Teller {
+        Teller {
+            events,
+            told: RefCell::default(),
+        }
+    }
+
     pub fn say(&self, kind: Kind, text: &str) {
+        let event = Event::new(kind, text);
         match kind {
-            _ if self.events => events::send(&Event::new(kind, text)),
+            _ if self.events => events::send(&event),
+            _ if self.told.borrow_mut().heard(&event) => {}
             Kind::Warn | Kind::Fail => eprintln!("{text}"),
             _ => println!("{text}"),
         }

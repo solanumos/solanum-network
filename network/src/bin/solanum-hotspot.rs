@@ -151,9 +151,7 @@ fn main() -> ExitCode {
     words::start("network");
     let args: Vec<String> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let teller = Teller {
-        events: matches!(args.as_slice(), [_, "--events"]),
-    };
+    let teller = Teller::new(matches!(args.as_slice(), [_, "--events"]));
     let done = match args.as_slice() {
         [] => show(false),
         ["--json"] => show(true),

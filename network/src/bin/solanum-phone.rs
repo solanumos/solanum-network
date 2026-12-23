@@ -117,6 +117,6 @@ fn main() -> ExitCode {
         },
         _ => return misused(&args),
     };
-    let teller = Teller { events: false };
+    let teller = Teller::new(false);
     teller.ending(done.map_err(Some))
 }

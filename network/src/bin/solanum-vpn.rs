@@ -137,9 +137,7 @@ fn main() -> ExitCode {
     words::start("network");
     let args: Vec<String> = env::args().skip(1).collect();
     let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let teller = Teller {
-        events: args.last() == Some(&"--events"),
-    };
+    let teller = Teller::new(args.last() == Some(&"--events"));
     if teller.events {
         args.pop();
     }
