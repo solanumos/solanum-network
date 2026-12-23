@@ -1,7 +1,7 @@
 Package: solanum-network
 Architecture: any
 Maintainer: Ahmadlolbit <ahmadyassin714@gmail.com>
-Depends: ${shlibs:Depends}, solanum-desktop, network-manager, network-manager-applet, nm-connection-editor, dnsmasq-base, iw, blueman, libspa-0.2-bluetooth
+Depends: ${shlibs:Depends}, solanum-desktop, network-manager, network-manager-applet, xdg-dbus-proxy, nm-connection-editor, dnsmasq-base, iw, blueman, libspa-0.2-bluetooth
 Suggests: kdeconnect, network-manager-openvpn-gnome
 Section: net
 Priority: optional
