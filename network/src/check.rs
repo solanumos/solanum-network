@@ -3,7 +3,7 @@ use solanum_common::status::Status;
 use solanum_common::words::t;
 
 use crate::nm::Nm;
-use crate::wifi;
+use crate::{vpn, wifi};
 
 const NAME: &str = "debian.org";
 const OUTSIDE: &str = "9.9.9.9";
@@ -91,13 +91,26 @@ fn resolves() -> bool {
     asked.is_ok_and(|output| output.ok())
 }
 
-fn internet(way: Option<u32>, out: bool) -> Finding {
+fn tunnels(nm: &Nm) -> String {
+    let all = vpn::all(nm).unwrap_or_default();
+    let on = all.iter().filter(|one| one.state() == "on");
+    on.map(|one| one.name()).collect::<Vec<_>>().join(", ")
+}
+
+fn internet(way: Option<u32>, out: bool, vpn: &str) -> Finding {
     match way {
-        Some(FULL) => finding(Status::Pass, t("The internet is reachable", &[]), ""),
+        Some(FULL) if vpn.is_empty() => {
+            finding(Status::Pass, t("The internet is reachable", &[]), "")
+        }
         Some(PORTAL) => finding(
             Status::Warn,
             t("This network wants you to sign in first", &[]),
             "Open any web page in the browser",
+        ),
+        _ if !vpn.is_empty() => finding(
+            Status::Warn,
+            t("%s is on, and may be what's in the way", &[&vpn]),
+            "Disconnect it, then check again",
         ),
         None if out => {
             let words = t("NetworkManager's internet check is off", &[]);
@@ -160,9 +173,14 @@ pub fn all(nm: &Nm) -> Vec<Finding> {
     let (way, named) = (way(nm), resolves());
     let portal = way == Some(PORTAL);
     let out = way == Some(FULL) || !portal && (named || outside());
-    let silent = named || out || portal;
+    let fine = named && (way.is_none() || way == Some(FULL));
+    let vpn = match fine || portal {
+        true => String::new(),
+        false => tunnels(nm),
+    };
+    let silent = named || out || portal || !vpn.is_empty();
     found.push(router(&first.unwrap_or_default(), silent));
-    found.push(internet(way, out));
-    found.push(names(named, out));
+    found.push(internet(way, out, &vpn));
+    found.push(names(named, out && vpn.is_empty()));
     found
 }
