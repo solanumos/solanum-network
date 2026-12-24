@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+lock=/run/solanum-trust.lock
+if ((EUID == 0)); then
+  [[ -e $lock ]] || (umask 077 && : >>"$lock")
+  exec 9>>"$lock"
+  flock -w 10 9 || exit 1
+fi
+nmcli -t -f UUID,TYPE,DEVICE connection show --active | while IFS=: read -r uuid kind device; do
+  [[ $kind == 802-* && -n $device ]] || continue
+  CONNECTION_UUID="$uuid" /usr/lib/NetworkManager/dispatcher.d/90-solanum-trust "$device" reapply
+done

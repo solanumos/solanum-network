@@ -1,11 +1,12 @@
 [Unit]
-Description=The network's tray icon and prompts, from nm-applet
+Description=The network's password questions, from nm-applet
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-ExecStart=/usr/bin/nm-applet --indicator
+ExecStart=/usr/lib/solanum/network/asks
 Restart=on-failure
+RestartForceExitStatus=SIGTERM
 
 [Install]
 WantedBy=solanum-session.target

@@ -6,6 +6,8 @@ case "$1" in
   *) exit 0 ;;
 esac
 command -v ufw >/dev/null 2>&1 || exit 0
-ufw show added 2>/dev/null | sed -n "s/^ufw \(allow in on [A-Za-z0-9_.@-]* to any port [0-9:]* proto [a-z]*\) comment 'solanum \([a-z]*\)'\$/\1 \2/p" | while read -r line; do
-  ufw delete ${line% *} comment "solanum ${line##* }" >/dev/null || true
+ufw show added 2>/dev/null | sed -n "
+  s/^ufw \(allow in on [A-Za-z0-9_.@-]* to any port [0-9:]* proto [a-z]*\) comment 'solanum \([a-z]*\)'\$/\2 delete \1/p
+  s/^ufw route \(allow in on [A-Za-z0-9_.@-]*\) comment 'solanum \([a-z]*\)'\$/\2 route delete \1/p" | while read -r app rule; do
+  ufw $rule comment "solanum $app" >/dev/null || true
 done
