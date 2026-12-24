@@ -73,22 +73,25 @@ fn list(asked: bool) -> Done {
 
 fn add(files: &[&str], teller: &Teller) -> Done {
     let nm = Nm::open()?;
-    let mut failed = false;
+    let mut refused = Vec::new();
     for file in files {
         match vpn::add(&nm, file) {
             Ok(one) => {
                 let words = "%s is added, a %s VPN. It isn't connected yet";
                 teller.say(Kind::Ok, &t(words, &[&one.name(), &one.kind()]));
             }
-            Err(why) => {
-                failed = true;
-                teller.say(Kind::Fail, &why);
-            }
+            Err(why) => refused.push(why),
         }
     }
-    match failed {
-        true => Err(t("Not every VPN was added", &[]).into()),
-        false => Ok(()),
+    match refused.as_slice() {
+        [] => Ok(()),
+        [why] => Err(why.clone().into()),
+        _ => {
+            for why in &refused {
+                teller.say(Kind::Fail, why);
+            }
+            Err(t("Not every VPN was added", &[]).into())
+        }
     }
 }
 
