@@ -1,4 +1,5 @@
 use std::env;
+use std::io::{self, IsTerminal};
 use std::process::ExitCode;
 
 use serde_json::json;
@@ -97,7 +98,11 @@ fn change(act: &str, name: &str, teller: &Teller) -> Done {
     let name = one.name();
     let words = match act {
         "connect" => {
-            teller.say(Kind::Busy, &t("Connecting to %s", &[&name]));
+            let kind = match teller.events || !io::stdin().is_terminal() {
+                true => Kind::Busy,
+                false => Kind::Text,
+            };
+            teller.say(kind, &t("Connecting to %s", &[&name]));
             vpn::connect(&nm, &one, || teller.stopped())?;
             t("Connected to %s", &[&name])
         }
@@ -128,7 +133,7 @@ fn auto(name: &str) -> Done {
     }
     vpn::choose(&nm, Some(&one))?;
     let words = "%s connects on its own now, whenever there's a network";
-    println!("{}", t(words, &[&one.name()]));
+    print::line(0, &t(words, &[&one.name()]));
     Ok(())
 }
 

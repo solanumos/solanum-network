@@ -236,7 +236,7 @@ fn forget(id: &str) -> Done {
     let nm = Nm::open()?;
     let one = wifi::find(&nm, id)?;
     one.forget(&nm)?;
-    println!("{}", t("%s is forgotten", &[&one.name()]));
+    print::line(0, &t("%s is forgotten", &[&one.name()]));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -249,7 +249,8 @@ fn code(id: &str, asked: bool) -> Done {
         return Ok(ExitCode::SUCCESS);
     }
     let holds = "A phone's camera joins %s from this code. It holds the password";
-    println!("{}\n", t(holds, &[&one.name()]));
+    print::line(0, &t(holds, &[&one.name()]));
+    println!();
     for line in halves(&code) {
         match io::stdout().is_terminal() {
             true => println!("\x1b[97;40m{line}\x1b[0m"),

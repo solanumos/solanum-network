@@ -2,7 +2,7 @@
 set -uo pipefail
 
 bus="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/solanum/network-bus"
-seen=(--own=org.freedesktop.network-manager-applet --talk=org.freedesktop.secrets --talk=org.freedesktop.Notifications --talk=org.a11y.Bus)
+seen=(--own=org.freedesktop.network-manager-applet --talk=org.freedesktop.secrets --talk=org.freedesktop.Notifications --talk=org.a11y.Bus --talk=ca.desrt.dconf)
 if [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]] && command -v xdg-dbus-proxy >/dev/null && mkdir -p "${bus%/*}"; then
   exec 3< <(exec xdg-dbus-proxy --fd=1 "$DBUS_SESSION_BUS_ADDRESS" "$bus" --filter "${seen[@]}")
   if read -r -t 10 -n 1 -u 3; then
