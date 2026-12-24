@@ -10,7 +10,7 @@ use solanum_common::run::Limit;
 use solanum_common::words::t;
 use solanum_common::{fs as files, paths};
 
-use crate::nm::{Active, Nm, Saved, Trouble, owned};
+use crate::nm::{Active, Ending, Nm, Saved, Trouble, owned};
 
 const WIREGUARD: &str = "wireguard";
 const VPN: &str = "vpn";
@@ -92,21 +92,45 @@ pub fn find(nm: &Nm, word: &str) -> Result<Vpn, String> {
         .ok_or_else(|| t("There's no VPN named %s", &[&word]))
 }
 
+fn failed(name: &str, ending: Ending) -> String {
+    let words = match ending {
+        Ending::Refused => {
+            "%s refused the username or the password. Check them, then connect again"
+        }
+        Ending::NoPassword => "%s got no password. Connect again, and type it in",
+        Ending::Silent => "%s's server didn't answer. Check the internet, or try again later",
+        Ending::Other => "%s didn't start",
+    };
+    t(words, &[&name])
+}
+
 pub fn connect(nm: &Nm, one: &Vpn, stopped: impl Fn() -> bool) -> Result<(), Trouble> {
     if one.state() == "on" {
         return Ok(());
     }
-    let failed = t("%s didn't start", &[&one.name()]);
-    if io::stdin().is_terminal() {
-        let uuid = one.id();
-        let args = ["--ask", "--wait", "90", "connection", "up", "uuid", &uuid];
-        let done = Command::new("nmcli").args(args).status();
-        return match done.is_ok_and(|status| status.success()) {
-            true => Ok(()),
-            false => Err(failed.into()),
-        };
+    let name = one.name();
+    let done = match io::stdin().is_terminal() {
+        true => {
+            let uuid = one.id();
+            let args = ["--ask", "--wait", "90", "connection", "up", "uuid", &uuid];
+            let done = Command::new("nmcli").args(args).status();
+            match done.is_ok_and(|status| status.success()) {
+                true => Ok(()),
+                false => Err(failed(&name, Ending::Other).into()),
+            }
+        }
+        false => {
+            let failed = |ending| failed(&name, ending);
+            nm.up(&one.saved, None, CONNECTING, failed, stopped)
+        }
+    };
+    match done {
+        Err(Trouble::Failed(_)) if !one.wireguard() && !nm.way_out() => {
+            let nowhere = "There's no network. Connect to one, then start %s again";
+            Err(t(nowhere, &[&name]).into())
+        }
+        done => done,
     }
-    nm.up(&one.saved, None, CONNECTING, &failed, stopped)
 }
 
 pub fn disconnect(nm: &Nm, one: &Vpn) -> Result<(), String> {

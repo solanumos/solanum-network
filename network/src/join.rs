@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use solanum_common::words::t;
 
-use crate::nm::{Device, Nm, Saved, Settings, Trouble, WIFI, WIRED, copied, owned, put};
+use crate::nm::{Device, Ending, Nm, Saved, Settings, Trouble, WIFI, WIRED, copied, owned, put};
 use crate::wifi::{self, LOGIN, Network, SECURITY, WIRELESS};
 
 const FRESH_ID: &str = "/proc/sys/kernel/random/uuid";
@@ -146,7 +146,7 @@ fn again(
     nm: &Nm,
     one: &Saved,
     device: &Device,
-    failed: &str,
+    failed: impl Fn(Ending) -> String,
     edit: impl FnOnce(&mut Settings),
     stopped: &impl Fn() -> bool,
 ) -> Result<(), Trouble> {
@@ -186,7 +186,7 @@ pub fn join(
 ) -> Result<(), Trouble> {
     joining.check()?;
     let device = adapter(nm)?;
-    let failed = joining.refused(&joining.name, password);
+    let failed = |_| joining.refused(&joining.name, password);
     let same = |one: &Saved| one.kind() == WIRELESS && one.ssid() == joining.name;
     if let Some(one) = saved(nm, same)? {
         let now = match one.text(SECURITY, "key-mgmt").as_str() {
@@ -198,20 +198,20 @@ pub fn join(
                 joining.secure(settings, now, password);
             }
         };
-        return again(nm, &one, &device, &failed, edit, &stopped);
+        return again(nm, &one, &device, failed, edit, &stopped);
     }
     let kinds: &[&str] = match joining.login.is_none() && !password.is_empty() {
         true => &["wpa-psk", "sae"],
         false => &["wpa-psk"],
     };
-    let mut last = Trouble::Failed(failed.clone());
+    let mut last = Trouble::Failed(failed(Ending::Other));
     for management in kinds {
         let (id, settings) = joining.fresh(management, password)?;
         nm.add(&settings)?;
         let Some(one) = saved(nm, |one| one.uuid() == id)? else {
             return Err(last);
         };
-        let done = nm.up(&one, Some(&device), JOINING, &failed, &stopped);
+        let done = nm.up(&one, Some(&device), JOINING, failed, &stopped);
         let Err(trouble) = done else {
             return Ok(());
         };
@@ -239,9 +239,9 @@ pub fn sign_in(
     };
     joining.check()?;
     let device = socket(nm, &network)?;
-    let failed = joining.refused(&name, password);
+    let failed = |_| joining.refused(&name, password);
     let edit = |settings: &mut Settings| login.write(settings, password);
-    let done = again(nm, &network.saved, &device, &failed, edit, &stopped);
+    let done = again(nm, &network.saved, &device, failed, edit, &stopped);
     if done.is_err() && network.on() {
         let _ = nm.start(&network.saved, Some(&device));
     }
