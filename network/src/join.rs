@@ -77,8 +77,9 @@ impl Joining {
         }
     }
 
-    fn refused(&self, name: &str, password: &str) -> String {
+    fn refused(&self, name: &str, password: &str, ending: Ending) -> String {
         let words = match &self.login {
+            None if ending == Ending::Wrong => "The password for %s isn't right",
             Some(login) if login.proven => {
                 "%s didn't let you in: check the username and the password, or try without checking its certificate"
             }
@@ -146,13 +147,14 @@ fn again(
     nm: &Nm,
     one: &Saved,
     device: &Device,
+    given: bool,
     failed: impl Fn(Ending) -> String,
     edit: impl FnOnce(&mut Settings),
     stopped: &impl Fn() -> bool,
 ) -> Result<(), Trouble> {
     let before = whole(nm, one);
     nm.edit(one, edit)?;
-    let done = nm.up(one, Some(device), JOINING, failed, stopped);
+    let done = nm.up(one, Some(device), JOINING, given, failed, stopped);
     if done.is_err() {
         nm.edit(one, |settings| *settings = before)?;
     }
@@ -186,7 +188,8 @@ pub fn join(
 ) -> Result<(), Trouble> {
     joining.check()?;
     let device = adapter(nm)?;
-    let failed = |_| joining.refused(&joining.name, password);
+    let given = !password.is_empty();
+    let failed = |ending| joining.refused(&joining.name, password, ending);
     let same = |one: &Saved| one.kind() == WIRELESS && one.ssid() == joining.name;
     if let Some(one) = saved(nm, same)? {
         let now = match one.text(SECURITY, "key-mgmt").as_str() {
@@ -194,16 +197,17 @@ pub fn join(
             _ => "wpa-psk",
         };
         let edit = |settings: &mut Settings| {
-            if !password.is_empty() {
+            if given {
                 joining.secure(settings, now, password);
             }
         };
-        return again(nm, &one, &device, failed, edit, &stopped);
+        return again(nm, &one, &device, given, failed, edit, &stopped);
     }
-    let kinds: &[&str] = match joining.login.is_none() && !password.is_empty() {
+    let kinds: &[&str] = match joining.login.is_none() && given {
         true => &["wpa-psk", "sae"],
         false => &["wpa-psk"],
     };
+    let wrong = Trouble::Failed(failed(Ending::Wrong));
     let mut last = Trouble::Failed(failed(Ending::Other));
     for management in kinds {
         let (id, settings) = joining.fresh(management, password)?;
@@ -211,12 +215,12 @@ pub fn join(
         let Some(one) = saved(nm, |one| one.uuid() == id)? else {
             return Err(last);
         };
-        let done = nm.up(&one, Some(&device), JOINING, failed, &stopped);
+        let done = nm.up(&one, Some(&device), JOINING, given, failed, &stopped);
         let Err(trouble) = done else {
             return Ok(());
         };
         nm.delete(&one)?;
-        if trouble == Trouble::Stopped {
+        if trouble == Trouble::Stopped || trouble == wrong {
             return Err(trouble);
         }
         last = trouble;
@@ -239,9 +243,9 @@ pub fn sign_in(
     };
     joining.check()?;
     let device = socket(nm, &network)?;
-    let failed = |_| joining.refused(&name, password);
+    let failed = |ending| joining.refused(&name, password, ending);
     let edit = |settings: &mut Settings| login.write(settings, password);
-    let done = again(nm, &network.saved, &device, failed, edit, &stopped);
+    let done = again(nm, &network.saved, &device, true, failed, edit, &stopped);
     if done.is_err() && network.on() {
         let _ = nm.start(&network.saved, Some(&device));
     }

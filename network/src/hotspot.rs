@@ -226,7 +226,7 @@ impl Hotspot {
         if let Some(saved) = &self.saved {
             let failed = |_| t("%s didn't start", &[&saved.name()]);
             self.nm
-                .up(saved, Some(&device), LIMIT, failed, stopped)?;
+                .up(saved, Some(&device), LIMIT, false, failed, stopped)?;
         }
         Ok(self.read()?)
     }

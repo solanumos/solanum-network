@@ -94,7 +94,7 @@ pub fn find(nm: &Nm, word: &str) -> Result<Vpn, String> {
 
 fn failed(name: &str, ending: Ending) -> String {
     let words = match ending {
-        Ending::Refused => {
+        Ending::Wrong | Ending::Refused => {
             "%s refused the username or the password. Check them, then connect again"
         }
         Ending::NoPassword => "%s got no password. Connect again, and type it in",
@@ -121,7 +121,7 @@ pub fn connect(nm: &Nm, one: &Vpn, stopped: impl Fn() -> bool) -> Result<(), Tro
         }
         false => {
             let failed = |ending| failed(&name, ending);
-            nm.up(&one.saved, None, CONNECTING, failed, stopped)
+            nm.up(&one.saved, None, CONNECTING, false, failed, stopped)
         }
     };
     match done {

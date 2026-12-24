@@ -23,6 +23,8 @@ const NOWHERE: &str = "/";
 const TICK: Duration = Duration::from_millis(250);
 const ACTIVATED: u32 = 2;
 const ENDING: u32 = 3;
+const NEEDS_AUTH: u32 = 60;
+const ASKED: Duration = Duration::from_secs(2);
 const TELLING: Duration = Duration::from_secs(1);
 const SHARES: u32 = 0x40;
 const CHECKING: Duration = Duration::from_secs(20);
@@ -40,6 +42,7 @@ pub enum Trouble {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ending {
+    Wrong,
     Refused,
     NoPassword,
     Silent,
@@ -457,19 +460,29 @@ impl Nm {
         saved: &Saved,
         device: Option<&Device>,
         limit: Duration,
+        given: bool,
         failed: impl Fn(Ending) -> String,
         stopped: impl Fn() -> bool,
     ) -> Result<(), Trouble> {
         let mut watch = self.bus.watch(SERVICE).map_err(|error| why(&error))?;
         let active = self.start(saved, device)?;
         let until = Instant::now() + limit;
+        let mut asked = None;
         loop {
             match self.state(&active) {
                 Ok(ACTIVATED) => return Ok(()),
                 Ok(0..ENDING) => {}
                 _ => return Err(Trouble::Failed(failed(ending(&mut watch, &active)))),
             }
-            let ending = (Instant::now() >= until).then_some(Ending::Silent);
+            let now = Instant::now();
+            asked = match given && device.is_some_and(|device| self.asks(device)) {
+                true => asked.or(Some(now)),
+                false => None,
+            };
+            let ending = match asked {
+                Some(since) if now >= since + ASKED => Some(Ending::Wrong),
+                _ => (now >= until).then_some(Ending::Silent),
+            };
             if ending.is_some() || stopped() {
                 let _ = self.end(&active);
                 return Err(match ending {
@@ -479,6 +492,11 @@ impl Nm {
             }
             thread::sleep(TICK);
         }
+    }
+
+    fn asks(&self, device: &Device) -> bool {
+        let state: io::Result<u32> = self.bus.property(SERVICE, &device.path, DEVICE, "State");
+        state.is_ok_and(|state| state == NEEDS_AUTH)
     }
 
     fn end(&self, active: &str) -> Result<(), String> {
