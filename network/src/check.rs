@@ -6,6 +6,7 @@ use crate::nm::Nm;
 use crate::wifi;
 
 const NAME: &str = "debian.org";
+const OUTSIDE: &str = "9.9.9.9";
 const ANSWERING: u64 = 5;
 const RESOLVING: u64 = 10;
 const FULL: u32 = 4;
@@ -43,7 +44,7 @@ fn radio(nm: &Nm) -> Finding {
     }
 }
 
-fn router(address: &str) -> Finding {
+fn router(address: &str, fine: bool) -> Finding {
     if address.is_empty() {
         return finding(
             Status::Warn,
@@ -62,6 +63,10 @@ fn router(address: &str) -> Finding {
             let words = t("The router answers (%s)", &[&address]);
             finding(Status::Pass, words, "")
         }
+        Ok(_) if fine => {
+            let words = "The router (%s) doesn't answer, as some never do";
+            finding(Status::NotRun, t(words, &[&address]), "")
+        }
         Ok(_) => finding(
             Status::Warn,
             t("The router (%s) doesn't answer", &[&address]),
@@ -70,18 +75,34 @@ fn router(address: &str) -> Finding {
     }
 }
 
-fn internet(nm: &Nm) -> Finding {
-    if !nm.flag("ConnectivityCheckAvailable") || !nm.flag("ConnectivityCheckEnabled") {
-        let words = t("NetworkManager's internet check is off", &[]);
-        return finding(Status::NotRun, words, "");
-    }
-    match nm.connectivity() {
-        FULL => finding(Status::Pass, t("The internet is reachable", &[]), ""),
-        PORTAL => finding(
+fn way(nm: &Nm) -> Option<u32> {
+    let checks = nm.flag("ConnectivityCheckAvailable") && nm.flag("ConnectivityCheckEnabled");
+    checks.then(|| nm.connectivity())
+}
+
+fn outside() -> bool {
+    let args = ["-n", "-c", "2", "-i", "0.2", "-W", "1", OUTSIDE];
+    let tried = Limit::secs(ANSWERING).capture("ping", &args);
+    tried.map_or(true, |output| output.ok())
+}
+
+fn resolves() -> bool {
+    let asked = Limit::secs(RESOLVING).capture("getent", &["ahosts", NAME]);
+    asked.is_ok_and(|output| output.ok())
+}
+
+fn internet(way: Option<u32>, out: bool) -> Finding {
+    match way {
+        Some(FULL) => finding(Status::Pass, t("The internet is reachable", &[]), ""),
+        Some(PORTAL) => finding(
             Status::Warn,
             t("This network wants you to sign in first", &[]),
             "Open any web page in the browser",
         ),
+        None if out => {
+            let words = t("NetworkManager's internet check is off", &[]);
+            finding(Status::NotRun, words, "")
+        }
         _ => finding(
             Status::Warn,
             t("This network has no way to the internet", &[]),
@@ -90,15 +111,15 @@ fn internet(nm: &Nm) -> Finding {
     }
 }
 
-fn names() -> Finding {
-    let asked = Limit::secs(RESOLVING).capture("getent", &["ahosts", NAME]);
-    match asked.is_ok_and(|output| output.ok()) {
+fn names(found: bool, blamed: bool) -> Finding {
+    match found {
         true => finding(Status::Pass, t("Names are found", &[]), ""),
-        false => finding(
+        false if blamed => finding(
             Status::Warn,
             t("Names aren't found (%s)", &[&NAME]),
             "Set DNS servers of your own for this network, such as 9.9.9.9",
         ),
+        false => finding(Status::NotRun, t("Names aren't found (%s)", &[&NAME]), ""),
     }
 }
 
@@ -136,8 +157,12 @@ pub fn all(nm: &Nm) -> Vec<Finding> {
     });
     let routers = devices.map(|device| nm.reach(&device).router);
     let first = routers.into_iter().find(|router| !router.is_empty());
-    found.push(router(&first.unwrap_or_default()));
-    found.push(internet(nm));
-    found.push(names());
+    let (way, named) = (way(nm), resolves());
+    let portal = way == Some(PORTAL);
+    let out = way == Some(FULL) || !portal && (named || outside());
+    let silent = named || out || portal;
+    found.push(router(&first.unwrap_or_default(), silent));
+    found.push(internet(way, out));
+    found.push(names(named, out));
     found
 }
