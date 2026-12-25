@@ -83,16 +83,16 @@ fn add(files: &[&str], teller: &Teller) -> Done {
             Err(why) => refused.push(why),
         }
     }
-    match refused.as_slice() {
-        [] => Ok(()),
-        [why] => Err(why.clone().into()),
-        _ => {
-            for why in &refused {
-                teller.say(Kind::Fail, why);
-            }
-            Err(t("Not every VPN was added", &[]).into())
+    let Some((last, others)) = refused.split_last() else {
+        return Ok(());
+    };
+    if !others.is_empty() {
+        teller.say(Kind::Fail, &t("Not every VPN was added", &[]));
+        for why in others {
+            teller.say(Kind::Fail, why);
         }
     }
+    Err(last.clone().into())
 }
 
 fn change(act: &str, name: &str, teller: &Teller) -> Done {
