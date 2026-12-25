@@ -172,11 +172,13 @@ pub fn all(nm: &Nm) -> Vec<Finding> {
     let first = routers.into_iter().find(|router| !router.is_empty());
     let (way, named) = (way(nm), resolves());
     let portal = way == Some(PORTAL);
-    let out = way == Some(FULL) || !portal && (named || outside());
-    let fine = named && (way.is_none() || way == Some(FULL));
+    let on_vpn = tunnels(nm);
+    let trusted = named && (way.is_some() || on_vpn.is_empty());
+    let out = way == Some(FULL) || !portal && (trusted || outside());
+    let fine = named && out && (way.is_none() || way == Some(FULL));
     let vpn = match fine || portal {
         true => String::new(),
-        false => tunnels(nm),
+        false => on_vpn,
     };
     let silent = named || out || portal || !vpn.is_empty();
     found.push(router(&first.unwrap_or_default(), silent));
