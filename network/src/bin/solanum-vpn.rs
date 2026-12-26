@@ -73,23 +73,26 @@ fn list(asked: bool) -> Done {
 
 fn add(files: &[&str], teller: &Teller) -> Done {
     let nm = Nm::open()?;
-    let mut failed = false;
+    let mut refused = Vec::new();
     for file in files {
         match vpn::add(&nm, file) {
             Ok(one) => {
                 let words = "%s is added, a %s VPN. It isn't connected yet";
                 teller.say(Kind::Ok, &t(words, &[&one.name(), &one.kind()]));
             }
-            Err(why) => {
-                failed = true;
-                teller.say(Kind::Fail, &why);
-            }
+            Err(why) => refused.push(why),
         }
     }
-    match failed {
-        true => Err(t("Not every VPN was added", &[]).into()),
-        false => Ok(()),
+    let Some((last, others)) = refused.split_last() else {
+        return Ok(());
+    };
+    if !others.is_empty() {
+        teller.say(Kind::Fail, &t("Not every VPN was added", &[]));
+        for why in others {
+            teller.say(Kind::Fail, why);
+        }
     }
+    Err(last.clone().into())
 }
 
 fn change(act: &str, name: &str, teller: &Teller) -> Done {

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use solanum_common::bus::network::NetworkManager;
 use solanum_common::bus::zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
-use solanum_common::bus::{Bus, Props};
+use solanum_common::bus::{Bus, Props, Watch};
 use solanum_common::words::t;
 
 const SERVICE: &str = "org.freedesktop.NetworkManager";
@@ -23,6 +23,9 @@ const NOWHERE: &str = "/";
 const TICK: Duration = Duration::from_millis(250);
 const ACTIVATED: u32 = 2;
 const ENDING: u32 = 3;
+const NEEDS_AUTH: u32 = 60;
+const ASKED: Duration = Duration::from_secs(2);
+const TELLING: Duration = Duration::from_secs(1);
 const SHARES: u32 = 0x40;
 const CHECKING: Duration = Duration::from_secs(20);
 pub const WIRED: u32 = 1;
@@ -35,6 +38,15 @@ pub type Settings = HashMap<String, Section>;
 pub enum Trouble {
     Stopped,
     Failed(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    Wrong,
+    Refused,
+    NoPassword,
+    Silent,
+    Other,
 }
 
 pub struct Nm {
@@ -72,6 +84,17 @@ pub struct Reach {
     pub names: Vec<String>,
 }
 
+impl From<u32> for Ending {
+    fn from(reason: u32) -> Ending {
+        match reason {
+            6 | 7 => Ending::Silent,
+            9 => Ending::NoPassword,
+            10 => Ending::Refused,
+            _ => Ending::Other,
+        }
+    }
+}
+
 impl From<String> for Trouble {
     fn from(why: String) -> Trouble {
         Trouble::Failed(why)
@@ -92,6 +115,23 @@ fn why(error: &io::Error) -> String {
             t("NetworkManager refused: %s", &[&said])
         }
     }
+}
+
+fn ending(watch: &mut Watch, active: &str) -> Ending {
+    let until = Instant::now() + TELLING;
+    while Instant::now() < until {
+        let Ok(Some(signal)) = watch.wait(TICK) else {
+            break;
+        };
+        if signal.path != active || signal.member != "StateChanged" {
+            continue;
+        }
+        match signal.message.body().deserialize::<(u32, u32)>() {
+            Ok((state, reason)) if state >= ENDING => return reason.into(),
+            _ => {}
+        }
+    }
+    Ending::Other
 }
 
 fn object(text: &str) -> Result<ObjectPath<'_>, String> {
@@ -334,6 +374,13 @@ impl Nm {
         on.unwrap_or(false)
     }
 
+    pub fn way_out(&self) -> bool {
+        let main: io::Result<OwnedObjectPath> =
+            self.bus
+                .property(SERVICE, PATH, SERVICE, "PrimaryConnection");
+        main.map_or(true, |main| main.as_str() != NOWHERE)
+    }
+
     pub fn connectivity(&self) -> u32 {
         let found = self.bus.within(CHECKING);
         found
@@ -413,27 +460,43 @@ impl Nm {
         saved: &Saved,
         device: Option<&Device>,
         limit: Duration,
-        failed: &str,
+        given: bool,
+        failed: impl Fn(Ending) -> String,
         stopped: impl Fn() -> bool,
     ) -> Result<(), Trouble> {
+        let mut watch = self.bus.watch(SERVICE).map_err(|error| why(&error))?;
         let active = self.start(saved, device)?;
         let until = Instant::now() + limit;
+        let mut asked = None;
         loop {
             match self.state(&active) {
                 Ok(ACTIVATED) => return Ok(()),
                 Ok(0..ENDING) => {}
-                _ => return Err(Trouble::Failed(failed.to_string())),
+                _ => return Err(Trouble::Failed(failed(ending(&mut watch, &active)))),
             }
-            let late = Instant::now() >= until;
-            if late || stopped() {
+            let now = Instant::now();
+            asked = match given && device.is_some_and(|device| self.asks(device)) {
+                true => asked.or(Some(now)),
+                false => None,
+            };
+            let ending = match asked {
+                Some(since) if now >= since + ASKED => Some(Ending::Wrong),
+                _ => (now >= until).then_some(Ending::Silent),
+            };
+            if ending.is_some() || stopped() {
                 let _ = self.end(&active);
-                return Err(match late {
-                    true => Trouble::Failed(failed.to_string()),
-                    false => Trouble::Stopped,
+                return Err(match ending {
+                    Some(ending) => Trouble::Failed(failed(ending)),
+                    None => Trouble::Stopped,
                 });
             }
             thread::sleep(TICK);
         }
+    }
+
+    fn asks(&self, device: &Device) -> bool {
+        let state: io::Result<u32> = self.bus.property(SERVICE, &device.path, DEVICE, "State");
+        state.is_ok_and(|state| state == NEEDS_AUTH)
     }
 
     fn end(&self, active: &str) -> Result<(), String> {

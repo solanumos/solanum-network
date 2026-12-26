@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use solanum_common::words::t;
 
-use crate::nm::{Device, Nm, Saved, Settings, Trouble, WIFI, WIRED, copied, owned, put};
-use crate::wifi::{self, LOGIN, SECURITY, WIRELESS};
+use crate::nm::{Device, Ending, Nm, Saved, Settings, Trouble, WIFI, WIRED, copied, owned, put};
+use crate::wifi::{self, LOGIN, Network, SECURITY, WIRELESS};
 
 const FRESH_ID: &str = "/proc/sys/kernel/random/uuid";
 const JOINING: Duration = Duration::from_secs(40);
@@ -77,8 +77,9 @@ impl Joining {
         }
     }
 
-    fn refused(&self, name: &str, password: &str) -> String {
+    fn refused(&self, name: &str, password: &str, ending: Ending) -> String {
         let words = match &self.login {
+            None if ending == Ending::Wrong => "The password for %s isn't right",
             Some(login) if login.proven => {
                 "%s didn't let you in: check the username and the password, or try without checking its certificate"
             }
@@ -146,22 +147,37 @@ fn again(
     nm: &Nm,
     one: &Saved,
     device: &Device,
-    failed: &str,
+    given: bool,
+    failed: impl Fn(Ending) -> String,
     edit: impl FnOnce(&mut Settings),
     stopped: &impl Fn() -> bool,
 ) -> Result<(), Trouble> {
     let before = whole(nm, one);
     nm.edit(one, edit)?;
-    let done = nm.up(one, Some(device), JOINING, failed, stopped);
+    let done = nm.up(one, Some(device), JOINING, given, failed, stopped);
     if done.is_err() {
         nm.edit(one, |settings| *settings = before)?;
     }
     done
 }
 
-fn adapter(nm: &Nm, kind: u32, missing: &str) -> Result<Device, String> {
-    let found = nm.devices()?.into_iter().find(|one| one.kind == kind);
-    found.ok_or_else(|| t(missing, &[]))
+fn adapter(nm: &Nm) -> Result<Device, String> {
+    let found = nm.devices()?.into_iter().find(|one| one.kind == WIFI);
+    found.ok_or_else(|| t("This computer has no Wi-Fi adapter", &[]))
+}
+
+fn socket(nm: &Nm, network: &Network) -> Result<Device, String> {
+    let on = network.active.as_ref();
+    let on = on.and_then(|active| active.devices.first().cloned());
+    let bound = network.saved.text("connection", "interface-name");
+    let mut all = nm.devices()?;
+    all.retain(|one| one.kind == WIRED);
+    let named = |name: &String| all.iter().position(|one| &one.name == name);
+    let at = on.as_ref().and_then(named).or_else(|| named(&bound));
+    match all.is_empty() {
+        true => Err(t("This computer has no cable socket", &[])),
+        false => Ok(all.swap_remove(at.unwrap_or(0))),
+    }
 }
 
 pub fn join(
@@ -171,8 +187,9 @@ pub fn join(
     stopped: impl Fn() -> bool,
 ) -> Result<(), Trouble> {
     joining.check()?;
-    let device = adapter(nm, WIFI, "This computer has no Wi-Fi adapter")?;
-    let failed = joining.refused(&joining.name, password);
+    let device = adapter(nm)?;
+    let given = !password.is_empty();
+    let failed = |ending| joining.refused(&joining.name, password, ending);
     let same = |one: &Saved| one.kind() == WIRELESS && one.ssid() == joining.name;
     if let Some(one) = saved(nm, same)? {
         let now = match one.text(SECURITY, "key-mgmt").as_str() {
@@ -180,29 +197,30 @@ pub fn join(
             _ => "wpa-psk",
         };
         let edit = |settings: &mut Settings| {
-            if !password.is_empty() {
+            if given {
                 joining.secure(settings, now, password);
             }
         };
-        return again(nm, &one, &device, &failed, edit, &stopped);
+        return again(nm, &one, &device, given, failed, edit, &stopped);
     }
-    let kinds: &[&str] = match joining.login.is_none() && !password.is_empty() {
+    let kinds: &[&str] = match joining.login.is_none() && given {
         true => &["wpa-psk", "sae"],
         false => &["wpa-psk"],
     };
-    let mut last = Trouble::Failed(failed.clone());
+    let wrong = Trouble::Failed(failed(Ending::Wrong));
+    let mut last = Trouble::Failed(failed(Ending::Other));
     for management in kinds {
         let (id, settings) = joining.fresh(management, password)?;
         nm.add(&settings)?;
         let Some(one) = saved(nm, |one| one.uuid() == id)? else {
             return Err(last);
         };
-        let done = nm.up(&one, Some(&device), JOINING, &failed, &stopped);
+        let done = nm.up(&one, Some(&device), JOINING, given, failed, &stopped);
         let Err(trouble) = done else {
             return Ok(());
         };
         nm.delete(&one)?;
-        if trouble == Trouble::Stopped {
+        if trouble == Trouble::Stopped || trouble == wrong {
             return Err(trouble);
         }
         last = trouble;
@@ -224,10 +242,10 @@ pub fn sign_in(
         login: Some(login.clone()),
     };
     joining.check()?;
-    let device = adapter(nm, WIRED, "This computer has no cable socket")?;
-    let failed = joining.refused(&name, password);
+    let device = socket(nm, &network)?;
+    let failed = |ending| joining.refused(&name, password, ending);
     let edit = |settings: &mut Settings| login.write(settings, password);
-    let done = again(nm, &network.saved, &device, &failed, edit, &stopped);
+    let done = again(nm, &network.saved, &device, true, failed, edit, &stopped);
     if done.is_err() && network.on() {
         let _ = nm.start(&network.saved, Some(&device));
     }
@@ -239,7 +257,7 @@ pub fn sign_out(nm: &Nm) -> Result<(), String> {
     nm.edit(&network.saved, |settings| {
         settings.remove(LOGIN);
     })?;
-    if let Some(device) = nm.devices()?.into_iter().find(|one| one.kind == WIRED) {
+    if let Ok(device) = socket(nm, &network) {
         let _ = nm.start(&network.saved, Some(&device));
     }
     Ok(())

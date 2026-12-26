@@ -77,7 +77,7 @@ phone() {
   told="$(ask 3 solanum-phone)"
   [[ $(field "$told" installed) == true ]] || return 0
   if [[ $(field "$told" running) != true ]]; then
-    say phone network warn "KDE Connect is installed but isn't running, so your phone can't find this computer" "solanum-phone wake" "Start KDE Connect"
+    say phone network warn "KDE Connect is installed but isn't running, so your phone can't find this computer" "solanum-phone wake starts it" "Start KDE Connect"
     return
   fi
   trust="$(ask 3 solanum-trust)"
