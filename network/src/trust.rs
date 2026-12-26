@@ -75,7 +75,7 @@ impl Network {
         }
         let keys = self.saved.text("802-11-wireless-security", "key-mgmt");
         let open =
-            "%s can't be trusted: it's an open network, and anyone can start one with that name";
+            "%s can't be trusted: it has no password, so anyone can start a network with that name";
         match keys.as_str() {
             "" | "owe" => Err(t(open, &[&name])),
             _ => Ok(()),

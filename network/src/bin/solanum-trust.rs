@@ -24,8 +24,8 @@ For other programs
   --events                on and off as they go
 
 On a trusted network, LocalSend, KDE Connect and what you share can be reached
-through the firewall; on any other they can't. An open Wi-Fi network can't be
-trusted, nor a laptop's cable.";
+through the firewall; on any other they can't. A Wi-Fi network without a
+password can't be trusted, nor a laptop's cable.";
 
 fn show(asked: bool) -> Result<(), String> {
     let network = Network::here();
